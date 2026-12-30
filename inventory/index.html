@@ -344,6 +344,13 @@ tr:last-child td { border-bottom: 0; }
   margin-bottom: 10px;
 }
 .print-preview-toolbar .btn-primary { margin-left: auto; padding: 12px 22px; font-size: 16px; }
+/* iOS：下載 PDF 做主掣，列印退做次要掣靠右排 */
+.print-preview-toolbar.ios-pdf #printPreviewPrintBtn { margin-left: auto; }
+.print-preview-toolbar.ios-pdf .btn-primary { margin-left: 0; }
+@media (max-width: 640px) {
+  /* 電話版 iOS：下載 PDF 全闊第二行，唔同其他掣擠 */
+  .print-preview-toolbar.ios-pdf #printPreviewPdfBtn { flex: 1 1 100%; padding: 14px 22px; }
+}
 .print-preview-hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
 .print-preview-scroll { overflow-x: auto; padding-bottom: 8px; -webkit-overflow-scrolling: touch; }
 
@@ -548,8 +555,9 @@ body.print-only .drawer-sep { display: none; }
           <button type="button" class="btn btn-ghost" id="printPreviewBackBtn">← 返回</button>
           <button type="button" class="btn btn-ghost" id="printPreviewRefilterBtn">重新篩選</button>
           <button type="button" class="btn btn-primary" id="printPreviewPrintBtn">🖨 列印</button>
+          <button type="button" class="btn btn-primary" id="printPreviewPdfBtn" hidden>⬇ 下載 PDF</button>
         </div>
-        <p class="print-preview-hint">確認下面清單啱先撳「列印」。如果 iPhone／iPad Safari 撳列印冇反應，可以用分享選單入面嘅「列印」。</p>
+        <p class="print-preview-hint" id="printPreviewHint">確認下面清單啱先撳「列印」。</p>
         <div class="print-preview-scroll">
           <div class="print-sheet" id="printPreviewSheet"></div>
         </div>
@@ -854,6 +862,75 @@ function printTotals(rows) {
   return totals;
 }
 
+/* ---------------- iOS 直接出 PDF（純邏輯） ----------------
+ * Safari 電話版叫列印唔穩定，改為即場生成 PDF 俾用戶下載／分享。
+ * 做法：canvas 將每頁清單畫成圖（中文唔使嵌入 font），JPEG 入 PDF。
+ * 唔使任何 library，PDF 格式自己寫（每頁一張全版 JPEG）。 */
+
+// iPhone／iPad／iPod（包括 CriOS/FxiOS，底層都係 WebKit）；
+// iPad 新版 Safari 用桌面 UA（Macintosh），要靠 touch 點數分辨真 Mac。
+function isIosDevice(userAgent, maxTouchPoints) {
+  const ua = String(userAgent || '');
+  if (/iPhone|iPad|iPod/.test(ua)) return true;
+  return /Macintosh/.test(ua) && Number(maxTouchPoints || 0) > 1;
+}
+
+function printPdfFilename(date) {
+  const pad = n => String(n).padStart(2, '0');
+  return `存貨清單-${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
+    `-${pad(date.getHours())}${pad(date.getMinutes())}.pdf`;
+}
+
+// pages: [{ jpeg: Uint8Array, width, height }] -> A4 PDF bytes。
+function buildPdfFromJpegs(pages) {
+  const A4_W = 595.28, A4_H = 841.89;
+  const enc = new TextEncoder();
+  const chunks = [];
+  const offsets = [0];
+  let length = 0;
+  const push = bytes => { chunks.push(bytes); length += bytes.length; };
+  const pushText = text => push(enc.encode(text));
+  const obj = (num, body) => {
+    offsets[num] = length;
+    pushText(`${num} 0 obj\n`);
+    if (typeof body === 'string') pushText(body);
+    else for (const part of body) typeof part === 'string' ? pushText(part) : push(part);
+    pushText('\nendobj\n');
+  };
+
+  pushText('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  const pageNums = pages.map((_, i) => 3 + i * 3);
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${pageNums.map(n => `${n} 0 R`).join(' ')}] /Count ${pages.length} >>`);
+  pages.forEach((page, i) => {
+    const pageNum = pageNums[i], contentNum = pageNum + 1, imageNum = pageNum + 2;
+    obj(pageNum, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_W} ${A4_H}] ` +
+      `/Resources << /XObject << /Im0 ${imageNum} 0 R >> >> /Contents ${contentNum} 0 R >>`);
+    const content = `q ${A4_W} 0 0 ${A4_H} 0 0 cm /Im0 Do Q`;
+    obj(contentNum, [`<< /Length ${content.length} >>\nstream\n`, content, '\nendstream']);
+    obj(imageNum, [
+      `<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} ` +
+      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode ` +
+      `/Length ${page.jpeg.length} >>\nstream\n`,
+      page.jpeg,
+      '\nendstream'
+    ]);
+  });
+
+  const xrefAt = length;
+  const count = 3 + pages.length * 3;
+  pushText(`xref\n0 ${count}\n0000000000 65535 f \n`);
+  for (let n = 1; n < count; n++) {
+    pushText(`${String(offsets[n]).padStart(10, '0')} 00000 n \n`);
+  }
+  pushText(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`);
+
+  const out = new Uint8Array(length);
+  let pos = 0;
+  for (const chunk of chunks) { out.set(chunk, pos); pos += chunk.length; }
+  return out;
+}
+
 /* ---------------- 示範數據（首次匯入用） ---------------- */
 
 const SEED_PRODUCTS = [
@@ -919,6 +996,7 @@ if (typeof module !== 'undefined' && module.exports) {
     validateTransactionSet, totalsError, summaryFromProduct, shardIdForIndex,
     chooseShard, validateUsername, usernameToEmail, photoEncodeSteps, scaledSize,
     PRINT_STATUS_LABELS, PRINT_SORT_LABELS, filterPrintItems, printCriteriaText, printTotals,
+    isIosDevice, printPdfFilename, buildPdfFromJpegs,
     SEED_PRODUCTS, SEED_PHOTOS, makeSeedTransactions
   };
 }
@@ -947,6 +1025,8 @@ if (typeof document !== 'undefined') {
     printPreviewBackBtn: $('#printPreviewBackBtn'),
     printPreviewRefilterBtn: $('#printPreviewRefilterBtn'),
     printPreviewPrintBtn: $('#printPreviewPrintBtn'),
+    printPreviewPdfBtn: $('#printPreviewPdfBtn'),
+    printPreviewHint: $('#printPreviewHint'),
     seedBanner: $('#seedBanner'), seedBtn: $('#seedBtn'), seedDismissBtn: $('#seedDismissBtn'),
     listView: $('#listView'), detailView: $('#detailView'), usersView: $('#usersView'),
     summaryGrid: $('#summaryGrid'), searchInput: $('#searchInput'), sortSelect: $('#sortSelect'),
@@ -2310,6 +2390,230 @@ if (typeof document !== 'undefined') {
       </table>`;
   }
 
+  /* ---------- iOS 下載 PDF：canvas 畫 A4 清單，JPEG 入 PDF ---------- */
+
+  const PDF_FONT = '"PingFang HK", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif';
+  // A4 @150dpi，邊距 14mm（同列印 CSS 一致）
+  const PDF_PAGE = { w: 1240, h: 1754, margin: 82 };
+  const PDF_COLS = [
+    { title: '編號', w: 118, align: 'center' },
+    { title: '品名', w: 290, align: 'left' },
+    { title: '分類', w: 118, align: 'center' },
+    { title: '包裝', w: 150, align: 'center' },
+    { title: '結存', w: 96, align: 'right' },
+    { title: '留貨', w: 84, align: 'right' },
+    { title: '可用數量', w: 108, align: 'right' },
+    { title: '盤點實數', w: 112, align: 'center' }
+  ];
+
+  function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+    const chars = [...String(text ?? '')];
+    const lines = [];
+    let line = '';
+    for (const ch of chars) {
+      if (line && ctx.measureText(line + ch).width > maxWidth) {
+        lines.push(line);
+        line = ch;
+        if (lines.length === maxLines) break;
+      } else line += ch;
+    }
+    if (lines.length < maxLines && line) lines.push(line);
+    if (lines.length === maxLines) {
+      // 仲有字未排完就加省略號
+      const used = lines.join('').length;
+      if (used < chars.length) {
+        let last = lines[maxLines - 1];
+        while (last && ctx.measureText(last + '…').width > maxWidth) last = last.slice(0, -1);
+        lines[maxLines - 1] = last + '…';
+      }
+    }
+    return lines.length ? lines : [''];
+  }
+
+  async function renderPrintPdf(data) {
+    const { rows, totals, filters } = data;
+    const { w: W, h: H, margin: M } = PDF_PAGE;
+    const contentW = W - M * 2;
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = `21px ${PDF_FONT}`;
+
+    // 每行高度：品名／分類／包裝可以摺行（最多 3 行）
+    const cellTexts = s => [s.code, s.name, s.category || '其他', s.unit || '—',
+      fmt(s.balance), fmt(s.reserved), fmt(s.available), ''];
+    const rowLayout = rows.map(s => {
+      const cells = cellTexts(s).map((text, i) =>
+        wrapCanvasText(measure, text, PDF_COLS[i].w - 16, 3));
+      const lines = Math.max(...cells.map(c => c.length));
+      return { cells, height: Math.max(44, lines * 27 + 16) };
+    });
+
+    const headerH = 46, totalsH = 48, footerH = 40;
+    const firstTop = M + 190; // 標題 + meta + 篩選條件
+    const nextTop = M + 92;   // 續頁細標題 + 篩選條件
+    const bottom = H - M - footerH;
+
+    // 分頁：總數行要跟最後一頁，唔夠位就多開一頁
+    const pages = [];
+    let pageRows = [], y = firstTop + headerH;
+    rowLayout.forEach((row, i) => {
+      if (y + row.height > bottom && pageRows.length) {
+        pages.push(pageRows);
+        pageRows = []; y = nextTop + headerH;
+      }
+      pageRows.push(i);
+      y += row.height;
+    });
+    if (y + totalsH > bottom && pageRows.length) {
+      pages.push(pageRows);
+      pageRows = [];
+    }
+    pages.push(pageRows);
+
+    const criteria = printCriteriaText(filters);
+    const outPages = [];
+    for (let p = 0; p < pages.length; p++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#000';
+      ctx.textBaseline = 'middle';
+
+      let top;
+      if (p === 0) {
+        ctx.font = `700 46px ${PDF_FONT}`;
+        ctx.textAlign = 'center';
+        try { ctx.letterSpacing = '14px'; } catch { /* 舊 Safari 冇呢個屬性 */ }
+        ctx.fillText('存貨清單', W / 2, M + 26);
+        try { ctx.letterSpacing = '0px'; } catch { /* 同上 */ }
+        ctx.font = `20px ${PDF_FONT}`;
+        ctx.fillStyle = '#444';
+        ctx.textAlign = 'left';
+        ctx.fillText(`列印日期：${data.printedAt}`, M, M + 84);
+        ctx.textAlign = 'center';
+        ctx.fillText(`共 ${rows.length} 件貨品（全部 ${data.totalCount} 件）`, W / 2, M + 84);
+        ctx.textAlign = 'right';
+        ctx.fillText(`列印者：${data.printer}（${data.roleLabel}）`, W - M, M + 84);
+        ctx.fillStyle = '#14532d';
+        ctx.fillRect(M, M + 106, contentW, 3);
+        ctx.font = `700 20px ${PDF_FONT}`;
+        ctx.textAlign = 'left';
+        wrapCanvasText(ctx, criteria, contentW, 2)
+          .forEach((line, i) => ctx.fillText(line, M, M + 136 + i * 28));
+        top = firstTop;
+      } else {
+        ctx.font = `700 26px ${PDF_FONT}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('存貨清單（續）', M, M + 16);
+        ctx.font = `700 19px ${PDF_FONT}`;
+        ctx.fillStyle = '#14532d';
+        wrapCanvasText(ctx, criteria, contentW, 2)
+          .forEach((line, i) => ctx.fillText(line, M, M + 52 + i * 26));
+        top = nextTop;
+      }
+
+      // 表頭（每頁重複）
+      let x = M;
+      ctx.fillStyle = '#14532d';
+      ctx.fillRect(M, top, contentW, headerH);
+      ctx.fillStyle = '#fff';
+      ctx.font = `700 21px ${PDF_FONT}`;
+      for (const col of PDF_COLS) {
+        ctx.textAlign = col.align === 'right' ? 'right' : col.align;
+        const tx = col.align === 'left' ? x + 8
+          : col.align === 'right' ? x + col.w - 8 : x + col.w / 2;
+        ctx.fillText(col.title, tx, top + headerH / 2 + 1);
+        x += col.w;
+      }
+
+      // 內容行
+      let ry = top + headerH;
+      ctx.font = `21px ${PDF_FONT}`;
+      pages[p].forEach((rowIdx, order) => {
+        const row = rowLayout[rowIdx];
+        if (order % 2 === 1) {
+          ctx.fillStyle = '#f4f7f4';
+          ctx.fillRect(M, ry, contentW, row.height);
+        }
+        ctx.fillStyle = '#000';
+        let cx = M;
+        row.cells.forEach((lines, i) => {
+          const col = PDF_COLS[i];
+          ctx.textAlign = col.align === 'right' ? 'right' : col.align;
+          const tx = col.align === 'left' ? cx + 8
+            : col.align === 'right' ? cx + col.w - 8 : cx + col.w / 2;
+          const startY = ry + row.height / 2 - (lines.length - 1) * 13.5;
+          lines.forEach((line, li) => ctx.fillText(line, tx, startY + li * 27));
+          cx += col.w;
+        });
+        ctx.strokeStyle = '#ccc';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(M, ry + row.height);
+        ctx.lineTo(M + contentW, ry + row.height);
+        ctx.stroke();
+        ry += row.height;
+      });
+
+      // 總數（最後一頁）
+      if (p === pages.length - 1) {
+        ctx.fillStyle = '#eaf2ea';
+        ctx.fillRect(M, ry, contentW, totalsH);
+        ctx.fillStyle = '#14532d';
+        ctx.fillRect(M, ry, contentW, 3);
+        ctx.fillStyle = '#000';
+        ctx.font = `700 21px ${PDF_FONT}`;
+        const labelW = PDF_COLS.slice(0, 4).reduce((sum, c) => sum + c.w, 0);
+        ctx.textAlign = 'center';
+        ctx.fillText('總數', M + labelW / 2, ry + totalsH / 2 + 1);
+        let tx2 = M + labelW;
+        [totals.balance, totals.reserved, totals.available].forEach((value, i) => {
+          const col = PDF_COLS[4 + i];
+          ctx.textAlign = 'right';
+          ctx.fillText(fmt(value), tx2 + col.w - 8, ry + totalsH / 2 + 1);
+          tx2 += col.w;
+        });
+      }
+
+      // 頁碼
+      ctx.font = `18px ${PDF_FONT}`;
+      ctx.fillStyle = '#666';
+      ctx.textAlign = 'center';
+      ctx.fillText(`第 ${p + 1} / ${pages.length} 頁`, W / 2, H - M + 6);
+
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+      if (!blob) throw new Error('PDF 生成失敗');
+      outPages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: W, height: H });
+    }
+    return new Blob([buildPdfFromJpegs(outPages)], { type: 'application/pdf' });
+  }
+
+  async function downloadPrintPdf() {
+    if (!canPrint() || !printPreviewData) return;
+    const btn = els.printPreviewPdfBtn;
+    btn.disabled = true;
+    btn.textContent = '生成中…';
+    try {
+      const blob = await renderPrintPdf(printPreviewData);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = printPdfFilename(new Date());
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // iOS Safari 有時唔理 download 屬性，開新頁俾佢用分享選單儲存／列印
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      showToast('PDF 已生成，可以儲存或者分享出去列印。');
+    } catch (error) {
+      alert(`PDF 生成失敗：${error.message || error}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '⬇ 下載 PDF';
+    }
+  }
+
   /* ---------- CSV 匯出 ---------- */
 
   function csvCell(value) {
@@ -2460,6 +2764,16 @@ if (typeof document !== 'undefined') {
   els.printPreviewPrintBtn.addEventListener('click', () => {
     if (canPrint() && printPreviewData) window.print();
   });
+  els.printPreviewPdfBtn.addEventListener('click', downloadPrintPdf);
+  // iOS Safari 電話版叫列印唔穩定：下載 PDF 做主掣，列印保留做次要掣。
+  if (isIosDevice(navigator.userAgent, navigator.maxTouchPoints)) {
+    els.printPreviewPdfBtn.hidden = false;
+    els.printPreviewPrintBtn.classList.remove('btn-primary');
+    els.printPreviewPrintBtn.classList.add('btn-ghost');
+    els.printPreviewPdfBtn.closest('.print-preview-toolbar').classList.add('ios-pdf');
+    els.printPreviewHint.textContent =
+      '確認下面清單啱先撳「下載 PDF」，之後可以儲存或者分享出去列印。';
+  }
   els.photoInput.addEventListener('change', async () => {
     const file = els.photoInput.files[0];
     if (!file || !detail || detail.code !== photoTargetCode) return;
