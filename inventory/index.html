@@ -339,6 +339,19 @@ tr:last-child td { border-bottom: 0; }
 /* ---- 列印清單 ---- */
 .print-count { margin: 14px 0 0; font-weight: 800; color: var(--green-dark); }
 #printSection { display: none; }
+
+/* 列印員登入頁 */
+.print-only-card {
+  max-width: 420px; margin: 8vh auto 0; text-align: center;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: 34px 26px;
+  display: grid; gap: 14px; justify-items: center;
+}
+.print-only-card h2 { margin: 0; font-size: 26px; }
+.print-only-user { margin: 0; color: var(--muted); font-weight: 700; }
+.print-only-btn { width: 100%; padding: 14px; font-size: 17px; }
+body.print-only .drawer-sep { display: none; }
+
 @media print {
   @page { size: A4; margin: 14mm; }
   body { background: #fff; }
@@ -416,7 +429,7 @@ tr:last-child td { border-bottom: 0; }
         <div class="brand-mark" aria-hidden="true">存</div>
         <div>
           <h1>存貨系統</h1>
-          <p>Master 貨品清單</p>
+          <p id="brandSub">Master 貨品清單</p>
         </div>
       </div>
       <div class="top-actions">
@@ -442,7 +455,7 @@ tr:last-child td { border-bottom: 0; }
         <button class="icon-btn drawer-close" id="drawerCloseBtn" type="button" aria-label="關閉選單">×</button>
       </div>
       <div class="drawer-menu">
-        <button type="button" class="drawer-item" data-drawer="list"><span aria-hidden="true">▦</span>貨品清單</button>
+        <button type="button" class="drawer-item" data-drawer="list" id="drawerListBtn"><span aria-hidden="true">▦</span>貨品清單</button>
         <button type="button" class="drawer-item" data-drawer="add" id="drawerAddBtn"><span aria-hidden="true">＋</span>新增貨品</button>
         <button type="button" class="drawer-item" data-drawer="users" id="drawerUsersBtn" hidden><span aria-hidden="true">👥</span>用戶管理</button>
         <div class="drawer-sep" role="separator"></div>
@@ -494,6 +507,17 @@ tr:last-child td { border-bottom: 0; }
 
       <section id="detailView" hidden></section>
       <section id="usersView" hidden></section>
+
+      <!-- 列印員登入頁：淨係列印清單同登出 -->
+      <section id="printOnlyView" hidden>
+        <div class="print-only-card">
+          <div class="brand-mark login-mark" aria-hidden="true">存</div>
+          <h2>列印清單</h2>
+          <p class="print-only-user" id="printOnlyUser"></p>
+          <button type="button" class="btn btn-primary print-only-btn" id="printOnlyPrintBtn">🖨 列印清單</button>
+          <button type="button" class="btn btn-ghost print-only-btn" id="printOnlyLogoutBtn">登出</button>
+        </div>
+      </section>
     </main>
 
     <footer class="footer">
@@ -546,6 +570,8 @@ window.FIREBASE_CONFIG = {
  * - 登入：管理員用「管理員登入」掣（背後係 Google）；其他用戶打用戶名 + 密碼，
  *   用戶名對應去假 email `${username}@inventory.bkennysite.app`。
  * - 白名單：users/{uid} role = admin / editor / viewer，冇記錄就乜都睇唔到。
+ * - 列印員：介面角色，儲存做 role='viewer' + printOnly=true（rules 只認
+ *   admin/editor/viewer，唔可以用 role='printer'）；登入後淨係出到清單。
  * - 清單只讀 summaryShards 打包摘要（約 500 件一包），搜尋/篩選/排序喺本地做；
  *   撳入貨品先讀 product + transactions + photo。
  * - 交易係真相來源；product 總數同 shard 摘要喺同一個 Firestore transaction 更新。
@@ -555,6 +581,21 @@ window.FIREBASE_CONFIG = {
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
+// 介面角色多一個「列印員」（printer），儲存時對應 viewer + printOnly。
+const UI_ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇', printer: '列印員' };
+
+function uiRoleOf(user) {
+  if (!user) return 'viewer';
+  if (user.role === 'viewer' && user.printOnly === true) return 'printer';
+  return ROLE_LABELS[user.role] ? user.role : 'viewer';
+}
+function roleFieldsForUiRole(uiRole) {
+  if (uiRole === 'printer') return { role: 'viewer', printOnly: true };
+  return { role: ROLE_LABELS[uiRole] ? uiRole : 'viewer', printOnly: false };
+}
+function uiRoleLabel(user) {
+  return UI_ROLE_LABELS[uiRoleOf(user)];
+}
 const USERNAME_DOMAIN = 'inventory.bkennysite.app';
 const SHARD_CAPACITY = 500;
 const PHOTO_MAX_EDGE = 1024;
@@ -828,7 +869,8 @@ function makeSeedTransactions() {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    TYPE_LABELS, ROLE_LABELS, SHARD_CAPACITY, PHOTO_TARGET_BYTES, PHOTO_HARD_LIMIT,
+    TYPE_LABELS, ROLE_LABELS, UI_ROLE_LABELS, uiRoleOf, roleFieldsForUiRole, uiRoleLabel,
+    SHARD_CAPACITY, PHOTO_TARGET_BYTES, PHOTO_HARD_LIMIT,
     emptyTotals, applyTransaction, sortTransactions, computeTotals, runningRows,
     validateTransactionSet, totalsError, summaryFromProduct, shardIdForIndex,
     chooseShard, validateUsername, usernameToEmail, photoEncodeSteps, scaledSize,
@@ -851,6 +893,9 @@ if (typeof document !== 'undefined') {
     drawerOpenBtn: $('#drawerOpenBtn'), drawerCloseBtn: $('#drawerCloseBtn'),
     sideDrawer: $('#sideDrawer'), drawerBackdrop: $('#drawerBackdrop'),
     drawerUser: $('#drawerUser'), drawerAddBtn: $('#drawerAddBtn'), drawerUsersBtn: $('#drawerUsersBtn'),
+    drawerListBtn: $('#drawerListBtn'), brandSub: $('#brandSub'),
+    printOnlyView: $('#printOnlyView'), printOnlyUser: $('#printOnlyUser'),
+    printOnlyPrintBtn: $('#printOnlyPrintBtn'), printOnlyLogoutBtn: $('#printOnlyLogoutBtn'),
     exportTxBtn: $('#exportTxBtn'), exportProductsBtn: $('#exportProductsBtn'),
     drawerExportTxBtn: $('#drawerExportTxBtn'), drawerExportProductsBtn: $('#drawerExportProductsBtn'),
     printBtn: $('#printBtn'), drawerPrintBtn: $('#drawerPrintBtn'), printSection: $('#printSection'),
@@ -892,6 +937,8 @@ if (typeof document !== 'undefined') {
 
   const canEdit = () => profile && (profile.role === 'admin' || profile.role === 'editor');
   const isAdmin = () => profile && profile.role === 'admin';
+  const isPrintOnly = () => Boolean(profile) && uiRoleOf(profile) === 'printer';
+  const canPrint = () => Boolean(isAdmin() || isPrintOnly());
 
   function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -952,7 +999,7 @@ if (typeof document !== 'undefined') {
   const closeDrawer = () => setDrawer(false);
 
   function updateDrawerActive(view) {
-    const activeKey = view === 'users' ? 'users' : 'list';
+    const activeKey = view === 'users' ? 'users' : view === 'print' ? 'print' : 'list';
     els.sideDrawer.querySelectorAll('.drawer-item[data-drawer]').forEach(item => {
       item.classList.toggle('active', item.dataset.drawer === activeKey);
     });
@@ -1030,23 +1077,28 @@ if (typeof document !== 'undefined') {
         const data = snap.data();
         profile = {
           role: data.role || 'viewer',
+          printOnly: data.printOnly === true,
           username: data.username || '',
           email: data.email || user.email || ''
         };
         els.loginView.hidden = true;
         els.appView.hidden = false;
-        els.userChip.textContent = `${profile.username || profile.email} · ${ROLE_LABELS[profile.role] || profile.role}`;
+        els.userChip.textContent = `${profile.username || profile.email} · ${uiRoleLabel(profile)}`;
         els.drawerUser.textContent = els.userChip.textContent;
+        els.printOnlyUser.textContent = els.userChip.textContent;
+        els.brandSub.textContent = isPrintOnly() ? '列印清單' : 'Master 貨品清單';
         els.usersBtn.hidden = !isAdmin();
         els.drawerUsersBtn.hidden = !isAdmin();
         els.exportTxBtn.hidden = !isAdmin();
         els.exportProductsBtn.hidden = !isAdmin();
         els.drawerExportTxBtn.hidden = !isAdmin();
         els.drawerExportProductsBtn.hidden = !isAdmin();
-        els.printBtn.hidden = !isAdmin();
-        els.drawerPrintBtn.hidden = !isAdmin();
+        els.printBtn.hidden = !canPrint();
+        els.drawerPrintBtn.hidden = !canPrint();
         els.addProductBtn.hidden = !canEdit();
         els.drawerAddBtn.hidden = !canEdit();
+        els.drawerListBtn.hidden = isPrintOnly();
+        document.body.classList.toggle('print-only', isPrintOnly());
         rememberParties([]);
         await loadSummaries();
         render();
@@ -1134,17 +1186,24 @@ if (typeof document !== 'undefined') {
     const item = hash.match(/^#\/item\/([^/]+)$/);
     if (item) return { view: 'detail', code: decodeURIComponent(item[1]) };
     if (hash === '#/users') return { view: 'users' };
+    if (hash === '#/print') return { view: 'print' };
     return { view: 'list' };
   }
 
   async function render() {
     if (!profile) return;
     const route = currentRoute();
+    // 列印員只可以去列印頁；其他人唔使去列印頁（用篩選表就得）。
+    if (isPrintOnly() && route.view !== 'print') { location.hash = '#/print'; return; }
+    if (!isPrintOnly() && route.view === 'print') { location.hash = '#/'; return; }
     updateDrawerActive(route.view);
     els.listView.hidden = route.view !== 'list';
     els.detailView.hidden = route.view !== 'detail';
     els.usersView.hidden = route.view !== 'users';
-    if (route.view === 'list') {
+    els.printOnlyView.hidden = route.view !== 'print';
+    if (route.view === 'print') {
+      window.scrollTo({ top: 0 });
+    } else if (route.view === 'list') {
       renderList();
     } else if (route.view === 'users') {
       if (!isAdmin()) { location.hash = '#/'; return; }
@@ -1928,8 +1987,8 @@ if (typeof document !== 'undefined') {
                   <td data-label="電郵">${escapeHtml(user.email || '—')}</td>
                   <td data-label="角色">
                     <select class="role-select" data-role-for="${escapeHtml(user.uid)}" ${user.uid === currentUser.uid ? 'disabled' : ''}>
-                      ${Object.entries(ROLE_LABELS).map(([value, label]) =>
-                        `<option value="${value}" ${user.role === value ? 'selected' : ''}>${label}</option>`).join('')}
+                      ${Object.entries(UI_ROLE_LABELS).map(([value, label]) =>
+                        `<option value="${value}" ${uiRoleOf(user) === value ? 'selected' : ''}>${label}</option>`).join('')}
                     </select>
                   </td>
                   <td data-label="操作"><div class="row-actions">
@@ -1945,7 +2004,7 @@ if (typeof document !== 'undefined') {
       select.addEventListener('change', async () => {
         try {
           await withLoading('更新角色中…', () =>
-            db.collection('users').doc(select.dataset.roleFor).update({ role: select.value }));
+            db.collection('users').doc(select.dataset.roleFor).update(roleFieldsForUiRole(select.value)));
           showToast('角色已更新，該用戶重新整理頁面後生效。');
         } catch (error) {
           alert(friendlyError(error));
@@ -1969,6 +2028,7 @@ if (typeof document !== 'undefined') {
             <select id="newRole">
               <option value="editor">可編輯</option>
               <option value="viewer">只睇</option>
+              <option value="printer">列印員</option>
               <option value="admin">管理員</option>
             </select>
           </div>
@@ -1988,7 +2048,7 @@ if (typeof document !== 'undefined') {
       event.preventDefault();
       const username = $('#newUsername').value.trim().toLowerCase();
       const password = $('#newPassword').value;
-      const role = $('#newRole').value;
+      const roleFields = roleFieldsForUiRole($('#newRole').value);
       const usernameError = validateUsername(username);
       if (usernameError) return showFormError(usernameError);
       if (password.length < 6) return showFormError('密碼最少 6 個字元。');
@@ -2003,7 +2063,7 @@ if (typeof document !== 'undefined') {
             await db.collection('users').doc(credential.user.uid).set({
               username,
               email: usernameToEmail(username),
-              role,
+              ...roleFields,
               createdAt: serverTimestamp()
             });
             await secondary.auth().signOut();
@@ -2036,10 +2096,10 @@ if (typeof document !== 'undefined') {
     }
   }
 
-  /* ---------- 列印清單（管理員） ---------- */
+  /* ---------- 列印清單（管理員／列印員） ---------- */
 
   function openPrintDialog() {
-    if (!isAdmin()) return;
+    if (!canPrint()) return;
     const categories = ['全部', ...new Set([...summaries.values()].map(s => s.category || '其他'))];
     const preCategory = categories.includes(activeCategory) ? activeCategory : '全部';
     const preKeyword = els.searchInput.value.trim();
@@ -2117,7 +2177,7 @@ if (typeof document !== 'undefined') {
   }
 
   function printStockList(filters) {
-    if (!isAdmin()) return;
+    if (!canPrint()) return;
     const rows = filterPrintItems([...summaries.values()], filters);
     const totals = printTotals(rows);
     const now = new Date();
@@ -2129,7 +2189,7 @@ if (typeof document !== 'undefined') {
       <div class="print-meta">
         <span>列印日期：${printedAt}</span>
         <span>共 ${rows.length} 件貨品（全部 ${summaries.size} 件）</span>
-        <span>列印者：${escapeHtml(printer)}（${escapeHtml(ROLE_LABELS[profile.role] || profile.role)}）</span>
+        <span>列印者：${escapeHtml(printer)}（${escapeHtml(uiRoleLabel(profile))}）</span>
       </div>
       <p class="print-criteria">${escapeHtml(printCriteriaText(filters))}</p>
       <table class="print-table">
@@ -2297,10 +2357,13 @@ if (typeof document !== 'undefined') {
     if (event.key === 'Escape' && !els.modalBackdrop.hidden) closeModal();
     else if (event.key === 'Escape') closeDrawer();
   });
-  $('#brandHome').addEventListener('click', () => { location.hash = '#/'; });
+  const goHome = () => { location.hash = isPrintOnly() ? '#/print' : '#/'; };
+  $('#brandHome').addEventListener('click', goHome);
   $('#brandHome').addEventListener('keydown', event => {
-    if (event.key === 'Enter' || event.key === ' ') location.hash = '#/';
+    if (event.key === 'Enter' || event.key === ' ') goHome();
   });
+  els.printOnlyPrintBtn.addEventListener('click', openPrintDialog);
+  els.printOnlyLogoutBtn.addEventListener('click', doLogout);
   els.photoInput.addEventListener('change', async () => {
     const file = els.photoInput.files[0];
     if (!file || !detail || detail.code !== photoTargetCode) return;
