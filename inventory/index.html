@@ -283,6 +283,59 @@ tr:last-child td { border-bottom: 0; }
 }
 [hidden] { display: none !important; }
 
+/* ---- 電話版側邊欄（navigation drawer，≤640px 先出現） ---- */
+.hamburger-btn, .side-drawer, .drawer-backdrop { display: none; }
+@media (max-width: 640px) {
+  .topbar { align-items: center; gap: 10px; }
+  .top-actions { display: none; }
+  .hamburger-btn {
+    display: grid; place-items: center; flex: 0 0 auto;
+    width: 44px; height: 44px; border-radius: 12px;
+    border: 1px solid var(--line); background: #fff;
+    font-size: 22px; line-height: 1; color: var(--ink);
+  }
+  .drawer-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 60;
+    background: rgba(20, 28, 23, .55);
+    opacity: 0; pointer-events: none; transition: opacity .25s ease;
+  }
+  .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+  .side-drawer {
+    display: flex; flex-direction: column;
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 70;
+    width: min(300px, 84vw);
+    background: var(--surface); box-shadow: 18px 0 44px rgba(0,0,0,.24);
+    border-radius: 0 22px 22px 0;
+    transform: translateX(-105%); transition: transform .28s ease;
+    padding: calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
+    overflow-y: auto; overscroll-behavior: contain;
+  }
+  .side-drawer.open { transform: translateX(0); }
+  .drawer-head {
+    display: flex; align-items: center; gap: 11px;
+    padding: 6px 8px 16px; border-bottom: 1px solid var(--line); margin-bottom: 12px;
+  }
+  .drawer-head-text { flex: 1; min-width: 0; display: grid; }
+  .drawer-head-text strong { font-size: 19px; }
+  .drawer-head-text span {
+    color: var(--muted); font-size: 13px; font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .drawer-close { flex: 0 0 auto; }
+  .drawer-menu { display: grid; gap: 4px; }
+  .drawer-item {
+    display: flex; align-items: center; gap: 13px; width: 100%;
+    border: 0; background: transparent; color: var(--ink);
+    padding: 14px 14px; border-radius: 14px;
+    font-size: 16px; font-weight: 700; text-align: left;
+  }
+  .drawer-item span { width: 24px; text-align: center; font-size: 18px; }
+  .drawer-item:active { background: var(--surface-2); }
+  .drawer-item.active { background: var(--green-soft); color: var(--green-dark); }
+  .drawer-sep { border-top: 1px solid var(--line); margin: 8px 6px; }
+  body.drawer-open { overflow: hidden; }
+}
+
 </style>
 </head>
 <body>
@@ -313,6 +366,7 @@ tr:last-child td { border-bottom: 0; }
 
   <div id="appView" hidden>
     <header class="topbar">
+      <button class="hamburger-btn" id="drawerOpenBtn" type="button" aria-label="開啟選單" aria-expanded="false" aria-controls="sideDrawer">☰</button>
       <div class="brand" id="brandHome" role="button" tabindex="0" aria-label="返回貨品清單">
         <div class="brand-mark" aria-hidden="true">存</div>
         <div>
@@ -329,6 +383,29 @@ tr:last-child td { border-bottom: 0; }
         <button class="btn btn-ghost" id="logoutBtn" type="button">登出</button>
       </div>
     </header>
+
+    <!-- 電話版側邊欄（navigation drawer）：桌面版 CSS 隱藏 -->
+    <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+    <nav class="side-drawer" id="sideDrawer" aria-label="主選單" aria-hidden="true">
+      <div class="drawer-head">
+        <div class="brand-mark" aria-hidden="true">存</div>
+        <div class="drawer-head-text">
+          <strong>存貨系統</strong>
+          <span id="drawerUser"></span>
+        </div>
+        <button class="icon-btn drawer-close" id="drawerCloseBtn" type="button" aria-label="關閉選單">×</button>
+      </div>
+      <div class="drawer-menu">
+        <button type="button" class="drawer-item" data-drawer="list"><span aria-hidden="true">▦</span>貨品清單</button>
+        <button type="button" class="drawer-item" data-drawer="add" id="drawerAddBtn"><span aria-hidden="true">＋</span>新增貨品</button>
+        <button type="button" class="drawer-item" data-drawer="users" id="drawerUsersBtn" hidden><span aria-hidden="true">👥</span>用戶管理</button>
+        <div class="drawer-sep" role="separator"></div>
+        <button type="button" class="drawer-item" data-drawer="export-products"><span aria-hidden="true">⬇</span>匯出貨品 CSV</button>
+        <button type="button" class="drawer-item" data-drawer="export-tx"><span aria-hidden="true">⬇</span>匯出交易 CSV</button>
+        <div class="drawer-sep" role="separator"></div>
+        <button type="button" class="drawer-item" data-drawer="logout"><span aria-hidden="true">⎋</span>登出</button>
+      </div>
+    </nav>
 
     <div class="mode-banner" id="seedBanner" hidden>
       <span>資料庫目前係空嘅。可以一鍵匯入示範數據（13 件貨品連交易同相片）試用，之後隨時可以逐件刪除。</span>
@@ -652,6 +729,9 @@ if (typeof document !== 'undefined') {
     loginSubmitBtn: $('#loginSubmitBtn'), adminLoginBtn: $('#adminLoginBtn'),
     loginNote: $('#loginNote'), loginLogoutBtn: $('#loginLogoutBtn'),
     userChip: $('#userChip'), usersBtn: $('#usersBtn'), addProductBtn: $('#addProductBtn'),
+    drawerOpenBtn: $('#drawerOpenBtn'), drawerCloseBtn: $('#drawerCloseBtn'),
+    sideDrawer: $('#sideDrawer'), drawerBackdrop: $('#drawerBackdrop'),
+    drawerUser: $('#drawerUser'), drawerAddBtn: $('#drawerAddBtn'), drawerUsersBtn: $('#drawerUsersBtn'),
     seedBanner: $('#seedBanner'), seedBtn: $('#seedBtn'), seedDismissBtn: $('#seedDismissBtn'),
     listView: $('#listView'), detailView: $('#detailView'), usersView: $('#usersView'),
     summaryGrid: $('#summaryGrid'), searchInput: $('#searchInput'), sortSelect: $('#sortSelect'),
@@ -737,7 +817,27 @@ if (typeof document !== 'undefined') {
 
   /* ---------- 登入 ---------- */
 
+  /* ---------- 電話版側邊欄 ---------- */
+
+  function setDrawer(open) {
+    els.sideDrawer.classList.toggle('open', open);
+    els.drawerBackdrop.classList.toggle('open', open);
+    els.drawerBackdrop.hidden = !open;
+    els.sideDrawer.setAttribute('aria-hidden', String(!open));
+    els.drawerOpenBtn.setAttribute('aria-expanded', String(open));
+    document.body.classList.toggle('drawer-open', open);
+  }
+  const closeDrawer = () => setDrawer(false);
+
+  function updateDrawerActive(view) {
+    const activeKey = view === 'users' ? 'users' : 'list';
+    els.sideDrawer.querySelectorAll('.drawer-item[data-drawer]').forEach(item => {
+      item.classList.toggle('active', item.dataset.drawer === activeKey);
+    });
+  }
+
   function showLogin(note = '') {
+    closeDrawer();
     els.appView.hidden = true;
     els.loginView.hidden = false;
     els.loginNote.hidden = !note;
@@ -814,8 +914,11 @@ if (typeof document !== 'undefined') {
         els.loginView.hidden = true;
         els.appView.hidden = false;
         els.userChip.textContent = `${profile.username || profile.email} · ${ROLE_LABELS[profile.role] || profile.role}`;
+        els.drawerUser.textContent = els.userChip.textContent;
         els.usersBtn.hidden = !isAdmin();
+        els.drawerUsersBtn.hidden = !isAdmin();
         els.addProductBtn.hidden = !canEdit();
+        els.drawerAddBtn.hidden = !canEdit();
         rememberParties([]);
         await loadSummaries();
         render();
@@ -909,6 +1012,7 @@ if (typeof document !== 'undefined') {
   async function render() {
     if (!profile) return;
     const route = currentRoute();
+    updateDrawerActive(route.view);
     els.listView.hidden = route.view !== 'list';
     els.detailView.hidden = route.view !== 'detail';
     els.usersView.hidden = route.view !== 'users';
@@ -1895,6 +1999,34 @@ if (typeof document !== 'undefined') {
 
   els.searchInput.addEventListener('input', renderList);
   els.sortSelect.addEventListener('change', renderList);
+  els.drawerOpenBtn.addEventListener('click', () => setDrawer(true));
+  els.drawerCloseBtn.addEventListener('click', closeDrawer);
+  els.drawerBackdrop.addEventListener('click', closeDrawer);
+  els.sideDrawer.addEventListener('click', event => {
+    const item = event.target.closest('.drawer-item[data-drawer]');
+    if (!item) return;
+    closeDrawer();
+    const action = item.dataset.drawer;
+    if (action === 'list') location.hash = '#/';
+    else if (action === 'add') openProductForm();
+    else if (action === 'users') location.hash = '#/users';
+    else if (action === 'export-products') exportProducts();
+    else if (action === 'export-tx') exportTransactions();
+    else if (action === 'logout') doLogout();
+  });
+  // 向左掃收起側邊欄
+  let drawerTouchX = null;
+  els.sideDrawer.addEventListener('touchstart', event => {
+    drawerTouchX = event.touches[0].clientX;
+  }, { passive: true });
+  els.sideDrawer.addEventListener('touchend', event => {
+    if (drawerTouchX !== null && event.changedTouches[0].clientX - drawerTouchX < -48) closeDrawer();
+    drawerTouchX = null;
+  }, { passive: true });
+  window.matchMedia('(max-width: 640px)').addEventListener('change', event => {
+    if (!event.matches) closeDrawer();
+  });
+
   els.addProductBtn.addEventListener('click', () => openProductForm());
   els.usersBtn.addEventListener('click', () => { location.hash = '#/users'; });
   $('#exportTxBtn').addEventListener('click', exportTransactions);
@@ -1905,6 +2037,7 @@ if (typeof document !== 'undefined') {
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !els.modalBackdrop.hidden) closeModal();
+    else if (event.key === 'Escape') closeDrawer();
   });
   $('#brandHome').addEventListener('click', () => { location.hash = '#/'; });
   $('#brandHome').addEventListener('keydown', event => {
