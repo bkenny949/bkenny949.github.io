@@ -189,6 +189,44 @@ tr:last-child td { border-bottom: 0; }
 .form-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; flex-wrap: wrap; }
 .form-error { display: none; margin-top: 13px; padding: 11px 13px; border-radius: 12px; background: var(--red-soft); color: var(--red); font-weight: 700; }
 .form-error.show { display: block; }
+/* CSV 匯入預覽 */
+.import-summary { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.import-summary span { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; font-size: 13px; }
+.import-warning {
+  margin-top: 12px; padding: 13px 15px; border: 2px solid #d97706; border-radius: 14px;
+  background: #fffbeb; color: #92400e;
+}
+.import-warning strong { font-size: 16px; }
+.import-warning p { margin: 7px 0; font-size: 13px; }
+.import-warning ul, .import-errors ul { margin: 7px 0; padding-left: 20px; font-size: 14px; }
+.import-confirm-check {
+  display: flex; gap: 9px; align-items: flex-start; margin-top: 11px; padding: 11px 12px;
+  border: 1px solid #d97706; border-radius: 11px; background: #fff; font-weight: 800; cursor: pointer;
+}
+.import-confirm-check input { width: 19px; height: 19px; flex: none; margin-top: 1px; accent-color: #d97706; }
+.import-backup {
+  margin-top: 12px; padding: 13px 15px; border: 2px solid var(--red); border-radius: 14px;
+  background: var(--red-soft); color: #7f1d1d;
+}
+.import-backup strong { font-size: 16px; }
+.import-backup p { margin: 7px 0; font-size: 13px; }
+.import-backup .btn { margin-top: 4px; }
+.import-backup-status { font-weight: 800; }
+/* 備份／匯入頁 */
+.backup-card { padding: 22px; }
+.backup-card h2 { margin: 0 0 8px; font-size: 26px; }
+.backup-intro { color: var(--muted); margin: 0 0 6px; }
+.backup-block { padding: 16px 0; border-top: 1px solid var(--line); }
+.backup-block h3 { margin: 0 0 6px; font-size: 18px; }
+.backup-block p { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.backup-note {
+  margin: 6px 0 0; padding: 12px 14px; border-radius: 12px;
+  background: #fffbeb; border: 1px solid #d97706; color: #92400e; font-size: 13px; line-height: 1.55;
+}
+.import-errors {
+  margin-top: 12px; padding: 13px 15px; border: 1px solid var(--red); border-radius: 14px;
+  background: var(--red-soft); color: var(--red); font-size: 14px;
+}
 .toast {
   position: fixed; left: 50%; bottom: 22px; z-index: 80; transform: translateX(-50%);
   max-width: calc(100vw - 28px); padding: 12px 16px; border-radius: 999px;
@@ -479,6 +517,7 @@ body.print-only .drawer-sep { display: none; }
         <button class="btn btn-ghost" id="printBtn" type="button" hidden>列印清單</button>
         <button class="btn btn-ghost" id="exportTxBtn" type="button" hidden>匯出交易 CSV</button>
         <button class="btn btn-ghost" id="exportProductsBtn" type="button" hidden>匯出貨品 CSV</button>
+        <button class="btn btn-ghost" id="backupBtn" type="button" hidden>備份／匯入</button>
         <button class="btn btn-primary" id="addProductBtn" type="button">＋ 新增貨品</button>
         <button class="btn btn-ghost" id="logoutBtn" type="button">登出</button>
       </div>
@@ -503,6 +542,7 @@ body.print-only .drawer-sep { display: none; }
         <button type="button" class="drawer-item" data-drawer="print" id="drawerPrintBtn" hidden><span aria-hidden="true">🖨</span>列印清單</button>
         <button type="button" class="drawer-item" data-drawer="export-products" id="drawerExportProductsBtn" hidden><span aria-hidden="true">⬇</span>匯出貨品 CSV</button>
         <button type="button" class="drawer-item" data-drawer="export-tx" id="drawerExportTxBtn" hidden><span aria-hidden="true">⬇</span>匯出交易 CSV</button>
+        <button type="button" class="drawer-item" data-drawer="backup" id="drawerBackupBtn" hidden><span aria-hidden="true">♻</span>備份／匯入</button>
         <div class="drawer-sep" role="separator"></div>
         <button type="button" class="drawer-item" data-drawer="logout"><span aria-hidden="true">⎋</span>登出</button>
       </div>
@@ -548,6 +588,41 @@ body.print-only .drawer-sep { display: none; }
 
       <section id="detailView" hidden></section>
       <section id="usersView" hidden></section>
+
+      <!-- 備份／匯入頁：管理員先入得 -->
+      <section id="backupView" hidden>
+        <button type="button" class="btn btn-ghost back-btn" data-action="back">← 返回 Master 清單</button>
+        <article class="detail-card backup-card">
+          <h2>備份／匯入</h2>
+          <p class="backup-intro">匯出嘅 CSV 改完可以放返入嚟；改結存／留貨或者改現有交易之前，系統會強制先下載備份。</p>
+
+          <div class="backup-block">
+            <h3>⬇ 下載備份 zip</h3>
+            <p>一個 zip 檔，入面有貨品 CSV、交易 CSV（連交易ID）同 meta 資料。建議定期下載一份放好，之後可以用「還原備份」入返嚟。</p>
+            <button type="button" class="btn btn-primary" id="backupDownloadBtn">下載備份 zip</button>
+          </div>
+
+          <div class="backup-block">
+            <h3>♻ 還原備份</h3>
+            <p>揀之前下載嘅備份 zip，貨品資料同結存／留貨會就返備份狀態。備份入面冇嘅貨品同交易唔會被刪除。還原前會強制先下載現況備份。</p>
+            <button type="button" class="btn btn-ghost" id="restoreBtn">揀備份 zip 還原</button>
+          </div>
+
+          <div class="backup-block">
+            <h3>⬆ 匯入貨品 CSV</h3>
+            <p>用「匯出貨品 CSV」嘅檔案改：新編號開新貨（結存／留貨做期初數），舊編號更新品名／分類／包裝。改咗結存／留貨會出警告，逐項核對兼下載備份先入得。</p>
+            <button type="button" class="btn btn-ghost" id="importProductsBtn">揀貨品 CSV 匯入</button>
+          </div>
+
+          <div class="backup-block">
+            <h3>⬆ 匯入交易 CSV</h3>
+            <p>用「匯出交易 CSV」嘅檔案改，唔好郁「交易ID」欄：有 ID 嘅行更新嗰筆，冇 ID 嘅新行新增交易。檔案入面刪走嘅行唔會刪資料庫。有錯誤成批唔入。</p>
+            <button type="button" class="btn btn-ghost" id="importTxBtn">揀交易 CSV 匯入</button>
+          </div>
+
+          <p class="backup-note">⚠ 匯入同還原都會改數據，入之前預覽會列明新增／更新／錯誤，確認先真正寫入。Excel 改 CSV 記得另存為「CSV UTF-8」，唔係中文會亂碼。</p>
+        </article>
+      </section>
 
       <!-- 列印預覽頁：篩選完先喺度睇成張清單，撳「列印」先印（Safari 直接印唔穩定） -->
       <section id="printPreviewView" hidden>
@@ -595,6 +670,8 @@ body.print-only .drawer-sep { display: none; }
   </div>
 
   <input id="photoInput" type="file" accept="image/*" hidden>
+  <input id="csvInput" type="file" accept=".csv,text/csv" hidden>
+  <input id="zipInput" type="file" accept=".zip,application/zip" hidden>
   <datalist id="partyList"></datalist>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -931,6 +1008,349 @@ function buildPdfFromJpegs(pages) {
   return out;
 }
 
+/* ---------------- CSV 匯出／匯入（純邏輯） ----------------
+ * 匯出檔案改完可以放返入嚟：
+ * - 貨品跟「貨品編號」對照；新編號開新貨（結存／留貨做期初交易），
+ *   舊編號更新品名／分類／包裝；結存／留貨改咗就用「盤點調整」交易就返個數，
+ *   匯入預覽會逐項出警告，要用戶勾確認先入得。
+ * - 交易匯出有「交易ID」欄認行；有 ID 更新嗰筆，冇 ID 當新增
+ *   （同現有交易完全相同嘅冇 ID 行當已入過，唔會重複入）。
+ *   CSV 入面刪走嘅行唔會刪資料庫。任何錯誤成批唔入。 */
+
+const PRODUCT_CSV_HEADERS = ['貨品編號', '分類', '品名', '包裝／單位', '存入總數', '提出總數', '結存', '客戶留貨', '可用數量'];
+const TX_CSV_HEADERS = ['貨品編號', '品名', '日期', '單號', '供應商／客戶', '類型', '數量', '結存', '留貨', '可用數量', '備註', '交易ID'];
+const TYPE_BY_LABEL = Object.fromEntries(Object.entries(TYPE_LABELS).map(([k, v]) => [v, k]));
+
+// RFC4180-ish parser：BOM、引號欄位、欄位內逗號／換行、CRLF 都處理。
+function parseCsv(text) {
+  const src = String(text ?? '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { field += '"'; i += 1; } else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field); field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i += 1;
+      row.push(field); field = '';
+      rows.push(row); row = [];
+    } else field += ch;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  // 尾行空白（Excel 存檔常見）唔計
+  return rows.filter(r => r.some(cell => String(cell).trim() !== ''));
+}
+
+function csvHeaderIndex(headerRow, required) {
+  const index = {};
+  (headerRow || []).forEach((cell, i) => { index[String(cell).trim()] = i; });
+  const missing = required.filter(h => !(h in index));
+  return { index, missing };
+}
+const csvGet = (row, index, header) => (header in index ? String(row[index[header]] ?? '').trim() : '');
+
+function parseCsvNumber(text) {
+  const cleaned = String(text ?? '').replace(/[,\s]/g, '');
+  if (cleaned === '') return NaN;
+  return Number(cleaned);
+}
+
+// existing: Map 或陣列，元素係 summary（code/name/category/unit/balance/reserved/...）
+// today: 'YYYY-MM-DD'，期初／調整交易日期。
+function planProductImport(rows, existing, today) {
+  const plan = { creates: [], updates: [], unchanged: 0, warnings: [], errors: [] };
+  if (!rows.length) { plan.errors.push('檔案係空嘅，冇任何行。'); return plan; }
+  const { index, missing } = csvHeaderIndex(rows[0], ['貨品編號', '品名', '結存', '客戶留貨']);
+  if (missing.length) {
+    plan.errors.push(`檔案缺少欄位：${missing.join('、')}。請用「匯出貨品 CSV」嘅檔案改，唔好刪欄。`);
+    return plan;
+  }
+  const existingMap = existing instanceof Map ? existing : new Map((existing || []).map(s => [s.code, s]));
+  const seen = new Set();
+  rows.slice(1).forEach((row, i) => {
+    const line = i + 2;
+    const code = csvGet(row, index, '貨品編號').toUpperCase();
+    const name = csvGet(row, index, '品名');
+    const category = csvGet(row, index, '分類') || '其他';
+    const unit = csvGet(row, index, '包裝／單位');
+    const balance = parseCsvNumber(csvGet(row, index, '結存'));
+    const reserved = parseCsvNumber(csvGet(row, index, '客戶留貨'));
+    const fail = msg => plan.errors.push(`第 ${line} 行${code ? `（${code}）` : ''}：${msg}`);
+    if (!/^[A-Z0-9][A-Z0-9_-]{0,19}$/.test(code)) return fail('貨品編號唔啱格式（英文字母、數字、- _，最多 20 個字元）。');
+    if (seen.has(code)) return fail('編號喺檔案入面重複出現。');
+    seen.add(code);
+    if (!name) return fail('品名唔可以空白。');
+    if (name.length > 80) return fail('品名太長（最多 80 個字元）。');
+    if (category.length > 30) return fail('分類太長（最多 30 個字元）。');
+    if (unit.length > 40) return fail('包裝／單位太長（最多 40 個字元）。');
+    if (!Number.isFinite(balance) || balance < 0) return fail('結存必須係 0 或以上嘅數字。');
+    if (!Number.isFinite(reserved) || reserved < 0) return fail('客戶留貨必須係 0 或以上嘅數字。');
+    if (reserved > balance) return fail(`客戶留貨（${reserved}）唔可以多過結存（${balance}），可用數量會變負數。`);
+
+    const current = existingMap.get(code);
+    if (!current) {
+      const openingTx = [];
+      if (balance > 0) openingTx.push({ type: 'in', date: today, docNo: '', party: '', qty: balance, note: '期初存入（CSV匯入）' });
+      if (reserved > 0) openingTx.push({ type: 'reserve', date: today, docNo: '', party: '', qty: reserved, note: '期初留貨（CSV匯入）' });
+      plan.creates.push({ code, name, category, unit, balance, reserved, openingTx, line });
+      return;
+    }
+    const fields = {};
+    if (name !== current.name) fields.name = name;
+    if (category !== (current.category || '其他')) fields.category = category;
+    if (unit !== (current.unit || '')) fields.unit = unit;
+    const balanceDelta = balance - (current.balance || 0);
+    const reservedDelta = reserved - (current.reserved || 0);
+    if (!Object.keys(fields).length && balanceDelta === 0 && reservedDelta === 0) {
+      plan.unchanged += 1;
+      return;
+    }
+    const adjustments = [];
+    if (balanceDelta > 0) adjustments.push({ type: 'in', date: today, docNo: '', party: '', qty: balanceDelta, note: '盤點調整（CSV匯入改結存）' });
+    if (balanceDelta < 0) adjustments.push({ type: 'out', date: today, docNo: '', party: '', qty: -balanceDelta, note: '盤點調整（CSV匯入改結存）' });
+    if (reservedDelta > 0) adjustments.push({ type: 'reserve', date: today, docNo: '', party: '', qty: reservedDelta, note: '盤點調整（CSV匯入改留貨）' });
+    if (reservedDelta < 0) {
+      // 冇「取消留貨」類型：先存入再拎貨，結存不變、留貨減少。
+      adjustments.push({ type: 'in', date: today, docNo: '', party: '', qty: -reservedDelta, note: '盤點調整（CSV匯入改留貨）' });
+      adjustments.push({ type: 'fulfill', date: today, docNo: '', party: '', qty: -reservedDelta, note: '盤點調整（CSV匯入改留貨）' });
+    }
+    if (balanceDelta !== 0) {
+      plan.warnings.push({ code, field: '結存', from: current.balance || 0, to: balance, delta: balanceDelta });
+    }
+    if (reservedDelta !== 0) {
+      plan.warnings.push({ code, field: '客戶留貨', from: current.reserved || 0, to: reserved, delta: reservedDelta });
+    }
+    plan.updates.push({ code, fields, balance, reserved, balanceDelta, reservedDelta, adjustments, line });
+  });
+  return plan;
+}
+
+function txSignature(tx) {
+  return [tx.productCode, tx.date, tx.docNo || '', tx.party || '', tx.type, Number(tx.qty), tx.note || ''].join('\u0001');
+}
+
+// existingTx: 全部交易 [{id, productCode, type, date, docNo, party, qty, note, createdAt}]
+// productCodes: Set 或陣列（現有貨品編號）
+function planTransactionImport(rows, existingTx, productCodes) {
+  const plan = { creates: [], updates: [], unchanged: 0, warnings: [], errors: [], affectedCodes: [] };
+  if (!rows.length) { plan.errors.push('檔案係空嘅，冇任何行。'); return plan; }
+  const { index, missing } = csvHeaderIndex(rows[0], ['貨品編號', '日期', '類型', '數量']);
+  if (missing.length) {
+    plan.errors.push(`檔案缺少欄位：${missing.join('、')}。請用「匯出交易 CSV」嘅檔案改，唔好刪欄。`);
+    return plan;
+  }
+  const codes = productCodes instanceof Set ? productCodes : new Set(productCodes || []);
+  const byId = new Map((existingTx || []).map(tx => [tx.id, tx]));
+  // 冇 ID 行嘅去重：同現有交易完全相同就當已入過（multiset，逐筆消耗）
+  const signatureCounts = new Map();
+  for (const tx of existingTx || []) {
+    const sig = txSignature(tx);
+    signatureCounts.set(sig, (signatureCounts.get(sig) || 0) + 1);
+  }
+  const seenIds = new Set();
+  const finalByProduct = new Map(); // code -> 交易陣列（套用匯入後）
+  const finalSet = code => {
+    if (!finalByProduct.has(code)) {
+      finalByProduct.set(code, (existingTx || []).filter(tx => tx.productCode === code).map(tx => ({ ...tx })));
+    }
+    return finalByProduct.get(code);
+  };
+
+  rows.slice(1).forEach((row, i) => {
+    const line = i + 2;
+    const code = csvGet(row, index, '貨品編號').toUpperCase();
+    const id = csvGet(row, index, '交易ID');
+    const date = csvGet(row, index, '日期').replaceAll('/', '-');
+    const typeLabel = csvGet(row, index, '類型');
+    const type = TYPE_BY_LABEL[typeLabel] || (TYPE_LABELS[typeLabel] ? typeLabel : '');
+    const qty = parseCsvNumber(csvGet(row, index, '數量'));
+    const candidate = {
+      productCode: code, date, type, qty,
+      docNo: csvGet(row, index, '單號'),
+      party: csvGet(row, index, '供應商／客戶'),
+      note: csvGet(row, index, '備註')
+    };
+    const fail = msg => plan.errors.push(`第 ${line} 行${code ? `（${code}）` : ''}：${msg}`);
+    if (!codes.has(code)) return fail('貨品編號唔存在，請先匯入貨品或者檢查編號。');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return fail(`日期唔啱格式（要用 YYYY-MM-DD）：「${date}」。`);
+    if (!type) return fail(`類型唔正確：「${typeLabel}」（只可以係存入／提出／留貨／拎貨）。`);
+    if (!Number.isFinite(qty) || qty <= 0) return fail('數量必須係大過 0 嘅數字。');
+    if (candidate.docNo.length > 40) return fail('單號太長（最多 40 個字元）。');
+    if (candidate.party.length > 60) return fail('供應商／客戶太長（最多 60 個字元）。');
+    if (candidate.note.length > 160) return fail('備註太長（最多 160 個字元）。');
+
+    if (id) {
+      if (seenIds.has(id)) return fail('交易ID 喺檔案入面重複出現。');
+      seenIds.add(id);
+      const current = byId.get(id);
+      if (!current) return fail(`交易ID「${id}」喺資料庫搵唔到，可能係舊檔案或者打錯。`);
+      if (current.productCode !== code) {
+        return fail(`唔可以改交易嘅貨品編號（原本係 ${current.productCode}）。要搬去另一件貨，請喺系統入面刪咗再新增。`);
+      }
+      const changed = ['date', 'docNo', 'party', 'type', 'note'].some(k => String(current[k] || '') !== String(candidate[k] || ''))
+        || Number(current.qty) !== qty;
+      if (!changed) { plan.unchanged += 1; return; }
+      plan.updates.push({ id, ...candidate, line });
+      const set = finalSet(code);
+      const at = set.findIndex(tx => tx.id === id);
+      if (at >= 0) set[at] = { ...set[at], ...candidate };
+      return;
+    }
+    const sig = txSignature(candidate);
+    if ((signatureCounts.get(sig) || 0) > 0) {
+      signatureCounts.set(sig, signatureCounts.get(sig) - 1);
+      plan.unchanged += 1;
+      return;
+    }
+    plan.creates.push({ ...candidate, line });
+    finalSet(code).push({ id: `import-new-${line}`, createdAt: new Date(), ...candidate });
+  });
+
+  // 受影響貨品逐件驗證：任何一刻結存／留貨／可用變負數，成批唔入。
+  plan.affectedCodes = [...finalByProduct.keys()];
+  if (!plan.errors.length) {
+    for (const [code, set] of finalByProduct) {
+      const error = validateTransactionSet(set);
+      if (error) plan.errors.push(`貨品 ${code}：匯入後${error}`);
+    }
+  }
+  plan.finalTotals = {};
+  for (const [code, set] of finalByProduct) plan.finalTotals[code] = computeTotals(set);
+  return plan;
+}
+
+/* ---------------- 備份 ZIP（純邏輯） ----------------
+ * 強制備份係一個 zip：products.csv + transactions.csv（含交易ID）+ meta.json。
+ * 自己寫 stored（唔壓縮）zip，唔使 library；還原嗰陣讀得返自己嘅備份，
+ * 外來 deflate 壓縮嘅 zip 就用 DecompressionStream 解。 */
+
+const CRC32_TABLE = (() => {
+  const table = new Int32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c;
+  }
+  return table;
+})();
+function crc32(bytes) {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+// entries: [{ name, data: Uint8Array }] -> stored zip bytes
+function buildZip(entries, date = new Date()) {
+  const enc = new TextEncoder();
+  const dosTime = ((date.getHours() & 31) << 11) | ((date.getMinutes() & 63) << 5) | ((date.getSeconds() >> 1) & 31);
+  const dosDate = (((Math.max(1980, date.getFullYear()) - 1980) & 127) << 9)
+    | (((date.getMonth() + 1) & 15) << 5) | (date.getDate() & 31);
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  const u16 = v => new Uint8Array([v & 255, (v >>> 8) & 255]);
+  const u32 = v => new Uint8Array([v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]);
+  const push = bytes => { chunks.push(bytes); offset += bytes.length; };
+  for (const entry of entries) {
+    const nameBytes = enc.encode(entry.name);
+    const crc = crc32(entry.data);
+    const localOffset = offset;
+    push(u32(0x04034b50)); push(u16(20)); push(u16(0x0800)); // UTF-8 檔名旗標
+    push(u16(0)); push(u16(dosTime)); push(u16(dosDate));
+    push(u32(crc)); push(u32(entry.data.length)); push(u32(entry.data.length));
+    push(u16(nameBytes.length)); push(u16(0));
+    push(nameBytes); push(entry.data);
+    central.push({ nameBytes, crc, size: entry.data.length, localOffset });
+  }
+  const centralStart = offset;
+  for (const entry of central) {
+    push(u32(0x02014b50)); push(u16(20)); push(u16(20)); push(u16(0x0800));
+    push(u16(0)); push(u16(dosTime)); push(u16(dosDate));
+    push(u32(entry.crc)); push(u32(entry.size)); push(u32(entry.size));
+    push(u16(entry.nameBytes.length)); push(u16(0)); push(u16(0));
+    push(u16(0)); push(u16(0)); push(u32(0)); push(u32(entry.localOffset));
+    push(entry.nameBytes);
+  }
+  const centralSize = offset - centralStart;
+  push(u32(0x06054b50)); push(u16(0)); push(u16(0));
+  push(u16(central.length)); push(u16(central.length));
+  push(u32(centralSize)); push(u32(centralStart)); push(u16(0));
+  const out = new Uint8Array(offset);
+  let pos = 0;
+  for (const chunk of chunks) { out.set(chunk, pos); pos += chunk.length; }
+  return out;
+}
+
+// 解析 zip central directory，回傳 [{ name, method, crc, compressed, size }]
+function parseZip(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= 0 && i >= bytes.length - 22 - 65536; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('唔係有效嘅 zip 檔案。');
+  const count = view.getUint16(eocd + 10, true);
+  let pos = view.getUint32(eocd + 16, true);
+  const dec = new TextDecoder();
+  const entries = [];
+  for (let n = 0; n < count; n += 1) {
+    if (view.getUint32(pos, true) !== 0x02014b50) throw new Error('zip 結構損壞。');
+    const method = view.getUint16(pos + 10, true);
+    const crc = view.getUint32(pos + 16, true);
+    const compressedSize = view.getUint32(pos + 20, true);
+    const size = view.getUint32(pos + 24, true);
+    const nameLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const commentLen = view.getUint16(pos + 32, true);
+    const localOffset = view.getUint32(pos + 42, true);
+    const name = dec.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+    if (view.getUint32(localOffset, true) !== 0x04034b50) throw new Error('zip 結構損壞。');
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const localExtraLen = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    entries.push({
+      name, method, crc, size,
+      compressed: bytes.subarray(dataStart, dataStart + compressedSize)
+    });
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+async function unzipEntry(entry) {
+  let data;
+  if (entry.method === 0) {
+    data = new Uint8Array(entry.compressed);
+  } else if (entry.method === 8) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error(`備份入面嘅 ${entry.name} 係壓縮格式，呢個瀏覽器解唔到。請用系統自己下載嘅備份 zip。`);
+    }
+    const stream = new Blob([entry.compressed]).stream()
+      .pipeThrough(new DecompressionStream('deflate-raw'));
+    data = new Uint8Array(await new Response(stream).arrayBuffer());
+  } else {
+    throw new Error(`備份入面嘅 ${entry.name} 用咗唔支援嘅壓縮方式（method ${entry.method}）。`);
+  }
+  if (data.length !== entry.size || crc32(data) !== entry.crc) {
+    throw new Error(`備份檔案 ${entry.name} 損壞（CRC 對唔上），唔可以還原。`);
+  }
+  return data;
+}
+
+function backupZipFilename(date) {
+  const pad = n => String(n).padStart(2, '0');
+  return `inventory-backup-${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
+    `-${pad(date.getHours())}${pad(date.getMinutes())}.zip`;
+}
+
 /* ---------------- 示範數據（首次匯入用） ---------------- */
 
 const SEED_PRODUCTS = [
@@ -997,6 +1417,9 @@ if (typeof module !== 'undefined' && module.exports) {
     chooseShard, validateUsername, usernameToEmail, photoEncodeSteps, scaledSize,
     PRINT_STATUS_LABELS, PRINT_SORT_LABELS, filterPrintItems, printCriteriaText, printTotals,
     isIosDevice, printPdfFilename, buildPdfFromJpegs,
+    PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, parseCsv, parseCsvNumber,
+    planProductImport, planTransactionImport, txSignature,
+    crc32, buildZip, parseZip, unzipEntry, backupZipFilename,
     SEED_PRODUCTS, SEED_PHOTOS, makeSeedTransactions
   };
 }
@@ -1020,6 +1443,10 @@ if (typeof document !== 'undefined') {
     printOnlyPrintBtn: $('#printOnlyPrintBtn'), printOnlyLogoutBtn: $('#printOnlyLogoutBtn'),
     exportTxBtn: $('#exportTxBtn'), exportProductsBtn: $('#exportProductsBtn'),
     drawerExportTxBtn: $('#drawerExportTxBtn'), drawerExportProductsBtn: $('#drawerExportProductsBtn'),
+    importTxBtn: $('#importTxBtn'), importProductsBtn: $('#importProductsBtn'),
+    restoreBtn: $('#restoreBtn'), backupBtn: $('#backupBtn'), drawerBackupBtn: $('#drawerBackupBtn'),
+    backupView: $('#backupView'), backupDownloadBtn: $('#backupDownloadBtn'),
+    csvInput: $('#csvInput'), zipInput: $('#zipInput'),
     printBtn: $('#printBtn'), drawerPrintBtn: $('#drawerPrintBtn'),
     printPreviewView: $('#printPreviewView'), printPreviewSheet: $('#printPreviewSheet'),
     printPreviewBackBtn: $('#printPreviewBackBtn'),
@@ -1128,7 +1555,7 @@ if (typeof document !== 'undefined') {
   const closeDrawer = () => setDrawer(false);
 
   function updateDrawerActive(view) {
-    const activeKey = view === 'users' ? 'users' : (view === 'print' || view === 'print-preview') ? 'print' : 'list';
+    const activeKey = view === 'users' ? 'users' : view === 'backup' ? 'backup' : (view === 'print' || view === 'print-preview') ? 'print' : 'list';
     els.sideDrawer.querySelectorAll('.drawer-item[data-drawer]').forEach(item => {
       item.classList.toggle('active', item.dataset.drawer === activeKey);
     });
@@ -1224,6 +1651,8 @@ if (typeof document !== 'undefined') {
         els.exportProductsBtn.hidden = !isAdmin();
         els.drawerExportTxBtn.hidden = !isAdmin();
         els.drawerExportProductsBtn.hidden = !isAdmin();
+        els.backupBtn.hidden = !isAdmin();
+        els.drawerBackupBtn.hidden = !isAdmin();
         els.printBtn.hidden = !canPrint();
         els.drawerPrintBtn.hidden = !canPrint();
         els.addProductBtn.hidden = !canEdit();
@@ -1317,6 +1746,7 @@ if (typeof document !== 'undefined') {
     const item = hash.match(/^#\/item\/([^/]+)$/);
     if (item) return { view: 'detail', code: decodeURIComponent(item[1]) };
     if (hash === '#/users') return { view: 'users' };
+    if (hash === '#/backup') return { view: 'backup' };
     if (hash === '#/print') return { view: 'print' };
     if (hash === '#/print-preview') return { view: 'print-preview' };
     return { view: 'list' };
@@ -1339,6 +1769,7 @@ if (typeof document !== 'undefined') {
     els.listView.hidden = route.view !== 'list';
     els.detailView.hidden = route.view !== 'detail';
     els.usersView.hidden = route.view !== 'users';
+    els.backupView.hidden = route.view !== 'backup';
     els.printOnlyView.hidden = route.view !== 'print';
     els.printPreviewView.hidden = route.view !== 'print-preview';
     if (route.view === 'print') {
@@ -1351,6 +1782,9 @@ if (typeof document !== 'undefined') {
     } else if (route.view === 'users') {
       if (!isAdmin()) { location.hash = '#/'; return; }
       await renderUsers();
+    } else if (route.view === 'backup') {
+      if (!isAdmin()) { location.hash = isPrintOnly() ? '#/print' : '#/'; return; }
+      window.scrollTo({ top: 0 });
     } else {
       if (!detail || detail.code !== route.code) {
         els.detailView.innerHTML = '<div class="empty-state"><h3>載入中…</h3></div>';
@@ -2620,9 +3054,11 @@ if (typeof document !== 'undefined') {
     const text = String(value ?? '');
     return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   }
+  function csvText(rows) {
+    return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n');
+  }
   function downloadCsv(filename, rows) {
-    const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob([csvText(rows)], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = filename;
@@ -2630,14 +3066,37 @@ if (typeof document !== 'undefined') {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function exportProducts() {
-    if (!isAdmin()) return;
-    const rows = [['貨品編號', '分類', '品名', '包裝／單位', '存入總數', '提出總數', '結存', '客戶留貨', '可用數量']];
+  function productCsvRows() {
+    const rows = [[...PRODUCT_CSV_HEADERS]];
     const sorted = [...summaries.values()].sort((a, b) => String(a.code).localeCompare(String(b.code)));
     for (const s of sorted) {
       rows.push([s.code, s.category, s.name, s.unit, s.totalIn, s.totalOut, s.balance, s.reserved, s.available]);
     }
-    downloadCsv(`inventory-products-${todayString()}.csv`, rows);
+    return rows;
+  }
+
+  async function transactionCsvRows() {
+    const snap = await db.collection('transactions').get();
+    const byProduct = new Map();
+    snap.forEach(doc => {
+      const tx = { id: doc.id, ...doc.data() };
+      if (!byProduct.has(tx.productCode)) byProduct.set(tx.productCode, []);
+      byProduct.get(tx.productCode).push(tx);
+    });
+    const out = [[...TX_CSV_HEADERS]];
+    for (const code of [...byProduct.keys()].sort()) {
+      const name = summaries.get(code)?.name || '';
+      for (const tx of runningRows(byProduct.get(code))) {
+        out.push([code, name, tx.date, tx.docNo, tx.party, TYPE_LABELS[tx.type], tx.qty,
+          tx.balanceAfter, tx.reservedAfter, tx.availableAfter, tx.note, tx.id]);
+      }
+    }
+    return out;
+  }
+
+  function exportProducts() {
+    if (!isAdmin()) return;
+    downloadCsv(`inventory-products-${todayString()}.csv`, productCsvRows());
     showToast('貨品 CSV 已匯出。');
   }
 
@@ -2645,29 +3104,370 @@ if (typeof document !== 'undefined') {
     if (!isAdmin()) return;
     if (!confirm('匯出全部交易會讀取資料庫入面所有交易記錄，繼續？')) return;
     try {
-      const rows = await withLoading('匯出交易中…', async () => {
-        const snap = await db.collection('transactions').get();
-        const byProduct = new Map();
-        snap.forEach(doc => {
-          const tx = { id: doc.id, ...doc.data() };
-          if (!byProduct.has(tx.productCode)) byProduct.set(tx.productCode, []);
-          byProduct.get(tx.productCode).push(tx);
-        });
-        const out = [['貨品編號', '品名', '日期', '單號', '供應商／客戶', '類型', '數量', '結存', '留貨', '可用數量', '備註']];
-        for (const code of [...byProduct.keys()].sort()) {
-          const name = summaries.get(code)?.name || '';
-          for (const tx of runningRows(byProduct.get(code))) {
-            out.push([code, name, tx.date, tx.docNo, tx.party, TYPE_LABELS[tx.type], tx.qty,
-              tx.balanceAfter, tx.reservedAfter, tx.availableAfter, tx.note]);
-          }
-        }
-        return out;
-      });
+      const rows = await withLoading('匯出交易中…', transactionCsvRows);
       downloadCsv(`inventory-transactions-${todayString()}.csv`, rows);
       showToast('交易 CSV 已匯出。');
     } catch (error) {
       alert(friendlyError(error));
     }
+  }
+
+  // 匯入改數之前嘅強制備份：一個 zip（products.csv + transactions.csv + meta.json），
+  // 之後可以用「還原備份」入返嚟。
+  async function downloadImportBackup() {
+    const txRows = await transactionCsvRows();
+    const productRows = productCsvRows();
+    const enc = new TextEncoder();
+    const meta = {
+      app: 'inventory', version: 1,
+      createdAt: new Date().toISOString(),
+      products: productRows.length - 1,
+      transactions: txRows.length - 1
+    };
+    const zip = buildZip([
+      { name: 'products.csv', data: enc.encode(csvText(productRows)) },
+      { name: 'transactions.csv', data: enc.encode(csvText(txRows)) },
+      { name: 'meta.json', data: enc.encode(JSON.stringify(meta, null, 2)) }
+    ]);
+    const url = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = backupZipFilename(new Date());
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  /* ---------- CSV 匯入（管理員；匯出檔案改完放返入嚟） ---------- */
+
+  let csvImportKind = ''; // 'products' | 'transactions'
+
+  function pickCsvImport(kind) {
+    if (!isAdmin()) return;
+    csvImportKind = kind;
+    els.csvInput.value = '';
+    els.csvInput.click();
+  }
+
+  async function handleCsvFile(file) {
+    if (!isAdmin() || !file) return;
+    try {
+      const text = await file.text();
+      if ((text.match(/\uFFFD/g) || []).length > 5) {
+        alert('檔案編碼唔啱，中文變咗亂碼。請喺 Excel 另存為「CSV UTF-8」再匯入。');
+        return;
+      }
+      const rows = parseCsv(text);
+      if (csvImportKind === 'products') {
+        const plan = planProductImport(rows, summaries, todayString());
+        openImportPreview('匯入貨品 CSV', plan, () => applyProductImport(plan),
+          { forceBackup: plan.warnings.length > 0 });
+      } else {
+        const plan = await withLoading('讀取現有交易中…', async () => {
+          const snap = await db.collection('transactions').get();
+          const existingTx = [];
+          snap.forEach(doc => existingTx.push({ id: doc.id, ...doc.data() }));
+          return planTransactionImport(rows, existingTx, new Set(summaries.keys()));
+        });
+        openImportPreview('匯入交易 CSV', plan, () => applyTransactionImport(plan),
+          { forceBackup: plan.updates.length > 0 });
+      }
+    } catch (error) {
+      alert(friendlyError(error));
+    }
+  }
+
+  function openImportPreview(title, plan, apply, options = {}) {
+    const creates = plan.creates.length;
+    const updates = plan.updates.length;
+    const warnings = plan.warnings || [];
+    const errors = plan.errors || [];
+    const nothing = options.nothing !== undefined ? options.nothing : creates + updates === 0;
+    // 改結存／留貨或者改現有交易：強制先下載備份，先准確認匯入。
+    const forceBackup = Boolean(options.forceBackup) && !errors.length && !nothing;
+    let backupDone = !forceBackup;
+    const backupHtml = forceBackup ? `
+      <div class="import-backup" role="alert">
+        <strong>⛔ 匯入前必須先下載備份</strong>
+        <p>今次匯入會改動現有數字／交易，改錯咗好難還原。撳下面下載目前數據嘅備份 zip（入面有貨品同交易 CSV，之後可以用「還原備份」入返嚟），下載完成先可以確認匯入。</p>
+        <button type="button" class="btn btn-primary" id="importBackupBtn">⬇ 下載備份 zip</button>
+        <p class="import-backup-status" id="importBackupStatus">未下載備份，確認匯入掣暫時唔俾撳。</p>
+      </div>` : '';
+    const warnHtml = options.hideWarnings ? (options.introHtml || '') : warnings.length ? `
+      <div class="import-warning" role="alert">
+        <strong>⚠ 警告：有 ${warnings.length} 項結存／留貨數字會被改動</strong>
+        <p>以下貨品嘅數字同系統現有記錄唔同，匯入會用「盤點調整」交易將結存／留貨就返 CSV 嘅數字。請逐項核對，唔係打錯先好確認：</p>
+        <ul>${warnings.map(w => `<li>${escapeHtml(w.code)} ${escapeHtml(w.field)}：${fmt(w.from)} → <strong>${fmt(w.to)}</strong>（${w.delta > 0 ? '+' : ''}${fmt(w.delta)}）</li>`).join('')}</ul>
+        <label class="import-confirm-check">
+          <input type="checkbox" id="importWarnCheck">
+          <span>我已核對，明白以上 ${warnings.length} 項數字會被調整</span>
+        </label>
+      </div>` : '';
+    const errorHtml = errors.length ? `
+      <div class="import-errors" role="alert">
+        <strong>有 ${errors.length} 個錯誤，成批唔會匯入。請改好檔案再試：</strong>
+        <ul>${errors.slice(0, 50).map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>
+        ${errors.length > 50 ? `<p>…仲有 ${errors.length - 50} 個錯誤未顯示。</p>` : ''}
+      </div>` : '';
+    openModal(title, `
+      <div class="import-summary">
+        <span>新增 <strong>${creates}</strong></span>
+        <span>更新 <strong>${updates}</strong></span>
+        <span>無變化 <strong>${plan.unchanged}</strong></span>
+        <span>錯誤 <strong>${errors.length}</strong></span>
+      </div>
+      ${nothing && !errors.length ? '<p class="form-hint">檔案內容同系統現有數據一樣，冇嘢需要匯入。</p>' : ''}
+      ${warnHtml}
+      ${backupHtml}
+      ${errorHtml}
+      <div class="form-error" id="formError"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>
+        <button type="button" class="btn ${warnings.length ? 'btn-danger' : 'btn-primary'}" id="importApplyBtn"
+          ${errors.length || nothing ? 'disabled' : ''}>
+          ${warnings.length ? `確認匯入（${warnings.length} 項數字調整警告）` : '確認匯入'}
+        </button>
+      </div>`);
+    const applyBtn = $('#importApplyBtn');
+    const warnCheck = $('#importWarnCheck');
+    const refreshGate = () => {
+      applyBtn.disabled = errors.length > 0 || nothing || !backupDone
+        || (warnCheck && !warnCheck.checked);
+    };
+    if (warnCheck) warnCheck.addEventListener('change', refreshGate);
+    const backupBtn = $('#importBackupBtn');
+    if (backupBtn) {
+      backupBtn.addEventListener('click', async () => {
+        backupBtn.disabled = true;
+        backupBtn.textContent = '下載備份中…';
+        try {
+          await downloadImportBackup();
+          backupDone = true;
+          backupBtn.textContent = '✓ 已下載備份';
+          $('#importBackupStatus').textContent = '備份已下載，而家可以確認匯入。';
+          refreshGate();
+        } catch (error) {
+          backupBtn.disabled = false;
+          backupBtn.textContent = '⬇ 下載備份 zip';
+          showFormError(`備份下載失敗，未下載備份唔可以匯入：${friendlyError(error)}`);
+        }
+      });
+    }
+    refreshGate();
+    applyBtn.addEventListener('click', async () => {
+      if (!backupDone) return;
+      applyBtn.disabled = true;
+      try {
+        const message = await withLoading('匯入中…', apply);
+        closeModal();
+        detail = null;
+        await loadSummaries();
+        render();
+        showToast(message);
+      } catch (error) {
+        showFormError(friendlyError(error));
+        refreshGate();
+      }
+    });
+  }
+
+  // 分批寫入（Firestore batch 上限 500 個操作，留啲位）。
+  async function commitOps(ops) {
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = db.batch();
+      for (const op of ops.slice(i, i + 400)) op(batch);
+      await batch.commit();
+    }
+  }
+
+  async function applyProductImport(plan) {
+    if (!isAdmin()) throw new Error('權限不足。');
+    const ops = [];
+    const counts = { ...shardCounts };
+    const shardSummaries = new Map(); // shardId -> { code: summary }
+    const queueSummary = summary => {
+      if (!shardSummaries.has(summary.shardId)) shardSummaries.set(summary.shardId, {});
+      shardSummaries.get(summary.shardId)[summary.code] = summary;
+    };
+    let seq = 0;
+    const queueTx = (productCode, tx) => {
+      seq += 1;
+      const createdAt = new Date(Date.now() + seq);
+      ops.push(batch => batch.set(db.collection('transactions').doc(), {
+        productCode, ...tx, createdBy: currentUser.uid,
+        createdAt, updatedAt: serverTimestamp()
+      }));
+    };
+    for (const create of plan.creates) {
+      const shardId = chooseShard(counts);
+      counts[shardId] = (counts[shardId] || 0) + 1;
+      const totals = computeTotals(create.openingTx);
+      const product = {
+        code: create.code, name: create.name, category: create.category, unit: create.unit,
+        shardId, photoId: '', photoVersion: 0, ...totals, active: true
+      };
+      ops.push(batch => batch.set(db.collection('products').doc(create.code), {
+        ...product, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+      }));
+      create.openingTx.forEach(tx => queueTx(create.code, tx));
+      queueSummary(summaryFromProduct(product));
+    }
+    for (const update of plan.updates) {
+      const current = summaries.get(update.code);
+      const totals = {
+        totalIn: current.totalIn || 0, totalOut: current.totalOut || 0,
+        balance: current.balance || 0, reserved: current.reserved || 0,
+        available: current.available || 0
+      };
+      for (const tx of update.adjustments) applyTransaction(totals, tx);
+      const product = { ...current, ...update.fields, ...totals };
+      ops.push(batch => batch.update(db.collection('products').doc(update.code), {
+        ...update.fields, ...totals, updatedAt: serverTimestamp()
+      }));
+      update.adjustments.forEach(tx => queueTx(update.code, tx));
+      queueSummary(summaryFromProduct(product));
+    }
+    for (const [shardId, items] of shardSummaries) {
+      const exists = Object.prototype.hasOwnProperty.call(shardCounts, shardId);
+      ops.push(batch => {
+        const ref = db.collection('summaryShards').doc(shardId);
+        if (exists) {
+          const fields = { updatedAt: serverTimestamp() };
+          for (const [code, summary] of Object.entries(items)) fields[`items.${code}`] = summary;
+          batch.update(ref, fields);
+        } else {
+          batch.set(ref, { items, updatedAt: serverTimestamp() });
+        }
+      });
+    }
+    await commitOps(ops);
+    const adjusted = plan.warnings.length;
+    return `貨品匯入完成：新增 ${plan.creates.length} 件、更新 ${plan.updates.length} 件` +
+      (adjusted ? `，其中 ${adjusted} 項結存／留貨已用盤點調整就返。` : '。');
+  }
+
+  async function applyTransactionImport(plan) {
+    if (!isAdmin()) throw new Error('權限不足。');
+    const ops = [];
+    let seq = 0;
+    for (const create of plan.creates) {
+      seq += 1;
+      const { line, ...fields } = create;
+      const createdAt = new Date(Date.now() + seq);
+      ops.push(batch => batch.set(db.collection('transactions').doc(), {
+        ...fields, createdBy: currentUser.uid, createdAt, updatedAt: serverTimestamp()
+      }));
+    }
+    for (const update of plan.updates) {
+      const { line, id, ...fields } = update;
+      ops.push(batch => batch.update(db.collection('transactions').doc(id), {
+        ...fields, updatedAt: serverTimestamp()
+      }));
+    }
+    const shardSummaries = new Map();
+    for (const code of plan.affectedCodes) {
+      const current = summaries.get(code);
+      if (!current) continue;
+      const totals = plan.finalTotals[code];
+      ops.push(batch => batch.update(db.collection('products').doc(code), {
+        ...totals, updatedAt: serverTimestamp()
+      }));
+      if (!shardSummaries.has(current.shardId)) shardSummaries.set(current.shardId, {});
+      shardSummaries.get(current.shardId)[code] = summaryFromProduct({ ...current, ...totals });
+    }
+    for (const [shardId, items] of shardSummaries) {
+      ops.push(batch => {
+        const fields = { updatedAt: serverTimestamp() };
+        for (const [code, summary] of Object.entries(items)) fields[`items.${code}`] = summary;
+        batch.update(db.collection('summaryShards').doc(shardId), fields);
+      });
+    }
+    await commitOps(ops);
+    rememberParties(plan.creates.concat(plan.updates).map(tx => tx.party));
+    return `交易匯入完成：新增 ${plan.creates.length} 筆、更新 ${plan.updates.length} 筆，結存已重新計算。`;
+  }
+
+  /* ---------- 還原備份 zip（管理員） ----------
+   * 語意係 upsert，唔係硬還原：備份入面冇嘅貨品／交易唔會刪除，
+   * 但貨品資料同結存／留貨會就返備份（結存差異用盤點調整交易）。
+   * 次序：先入交易，再重新計貨品計劃入貨品，咁最終結存同備份一致。
+   * 還原前強制下載現況備份（同改數匯入一樣嘅 gate）。 */
+
+  async function handleBackupFile(file) {
+    if (!isAdmin() || !file) return;
+    try {
+      const prepared = await withLoading('讀取備份中…', async () => {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const entries = parseZip(bytes);
+        const byName = new Map(entries.map(e => [e.name.split('/').pop(), e]));
+        if (!byName.has('products.csv') || !byName.has('transactions.csv')) {
+          throw new Error('備份 zip 入面要有 products.csv 同 transactions.csv，呢個檔案唔似系統備份。');
+        }
+        const dec = new TextDecoder();
+        const productRows = parseCsv(dec.decode(await unzipEntry(byName.get('products.csv'))));
+        const txRows = parseCsv(dec.decode(await unzipEntry(byName.get('transactions.csv'))));
+        let meta = null;
+        if (byName.has('meta.json')) {
+          try { meta = JSON.parse(dec.decode(await unzipEntry(byName.get('meta.json')))); } catch { meta = null; }
+        }
+        const snap = await db.collection('transactions').get();
+        const existingTx = [];
+        snap.forEach(doc => existingTx.push({ id: doc.id, ...doc.data() }));
+        // 交易入面可能有備份先有嘅新貨品編號，計劃嗰陣當佢哋存在（貨品嗰步會開）。
+        const backupCodes = new Set(productRows.slice(1).map(r => String(r[0] || '').trim().toUpperCase()));
+        const txPlan = planTransactionImport(txRows, existingTx,
+          new Set([...summaries.keys(), ...backupCodes]));
+        const productPlan = planProductImport(productRows, summaries, todayString());
+        return { productRows, txPlan, productPlan, meta };
+      });
+      openRestorePreview(prepared);
+    } catch (error) {
+      alert(friendlyError(error));
+    }
+  }
+
+  function openRestorePreview({ productRows, txPlan, productPlan, meta }) {
+    const errors = [...productPlan.errors, ...txPlan.errors];
+    const warnings = productPlan.warnings;
+    const nothing = productPlan.creates.length + productPlan.updates.length
+      + txPlan.creates.length + txPlan.updates.length === 0;
+    const metaText = meta && meta.createdAt
+      ? `備份時間：${new Date(meta.createdAt).toLocaleString('zh-Hant-HK')}；備份入面有 ${meta.products ?? '?'} 件貨品、${meta.transactions ?? '?'} 筆交易。`
+      : '呢份備份冇 meta 資料。';
+    const plan = {
+      creates: [...productPlan.creates, ...txPlan.creates],
+      updates: [...productPlan.updates, ...txPlan.updates],
+      unchanged: productPlan.unchanged + txPlan.unchanged,
+      warnings, errors
+    };
+    openImportPreview('還原備份', plan, async () => {
+      if (txPlan.creates.length || txPlan.updates.length) await applyTransactionImport(txPlan);
+      await loadSummaries();
+      const freshProductPlan = planProductImport(productRows, summaries, todayString());
+      if (freshProductPlan.errors.length) throw new Error(freshProductPlan.errors.join('\n'));
+      let productMessage = '';
+      if (freshProductPlan.creates.length || freshProductPlan.updates.length) {
+        productMessage = await applyProductImport(freshProductPlan);
+      }
+      return `還原完成：交易新增 ${txPlan.creates.length} 筆、更新 ${txPlan.updates.length} 筆。${productMessage}` +
+        '備份入面冇嘅貨品／交易冇被刪除。';
+    }, {
+      forceBackup: true,
+      introHtml: `
+        <div class="import-warning" role="alert">
+          <strong>⚠ 還原會將貨品資料同結存／留貨就返備份狀態</strong>
+          <p>${escapeHtml(metaText)}</p>
+          <p>貨品新增 ${productPlan.creates.length} 件、更新 ${productPlan.updates.length} 件；` +
+          `交易新增 ${txPlan.creates.length} 筆、更新 ${txPlan.updates.length} 筆。` +
+          `備份入面冇嘅貨品同交易唔會被刪除（唔係硬還原），但結存會用盤點調整就返備份數字。</p>
+          ${warnings.length ? `<ul>${warnings.map(w => `<li>${escapeHtml(w.code)} ${escapeHtml(w.field)}：${fmt(w.from)} → <strong>${fmt(w.to)}</strong>（${w.delta > 0 ? '+' : ''}${fmt(w.delta)}）</li>`).join('')}</ul>
+          <label class="import-confirm-check">
+            <input type="checkbox" id="importWarnCheck">
+            <span>我已核對，明白以上 ${warnings.length} 項數字會被調整</span>
+          </label>` : ''}
+        </div>`,
+      hideWarnings: true,
+      nothing
+    });
   }
 
   /* ---------- 事件 ---------- */
@@ -2721,6 +3521,7 @@ if (typeof document !== 'undefined') {
     else if (action === 'print') openPrintDialog();
     else if (action === 'export-products') exportProducts();
     else if (action === 'export-tx') exportTransactions();
+    else if (action === 'backup') location.hash = '#/backup';
     else if (action === 'logout') doLogout();
   });
   // 向左掃收起側邊欄
@@ -2741,6 +3542,36 @@ if (typeof document !== 'undefined') {
   els.printBtn.addEventListener('click', openPrintDialog);
   $('#exportTxBtn').addEventListener('click', exportTransactions);
   $('#exportProductsBtn').addEventListener('click', exportProducts);
+  els.importTxBtn.addEventListener('click', () => pickCsvImport('transactions'));
+  els.importProductsBtn.addEventListener('click', () => pickCsvImport('products'));
+  els.backupBtn.addEventListener('click', () => { location.hash = '#/backup'; });
+  els.restoreBtn.addEventListener('click', () => {
+    if (!isAdmin()) return;
+    els.zipInput.value = '';
+    els.zipInput.click();
+  });
+  els.zipInput.addEventListener('change', () => {
+    const file = els.zipInput.files[0];
+    if (file) handleBackupFile(file);
+  });
+  els.backupDownloadBtn.addEventListener('click', async () => {
+    if (!isAdmin()) return;
+    els.backupDownloadBtn.disabled = true;
+    els.backupDownloadBtn.textContent = '生成備份中…';
+    try {
+      await downloadImportBackup();
+      showToast('備份 zip 已下載。');
+    } catch (error) {
+      alert(friendlyError(error));
+    } finally {
+      els.backupDownloadBtn.disabled = false;
+      els.backupDownloadBtn.textContent = '下載備份 zip';
+    }
+  });
+  els.csvInput.addEventListener('change', () => {
+    const file = els.csvInput.files[0];
+    if (file) handleCsvFile(file);
+  });
   $('#modalCloseBtn').addEventListener('click', closeModal);
   els.modalBackdrop.addEventListener('click', event => {
     if (event.target === els.modalBackdrop) closeModal();
