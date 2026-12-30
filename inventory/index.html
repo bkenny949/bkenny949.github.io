@@ -336,9 +336,67 @@ tr:last-child td { border-bottom: 0; }
   body.drawer-open { overflow: hidden; }
 }
 
-/* ---- 列印清單 ---- */
+/* ---- 列印清單：篩選表 + HTML 預覽頁（全平台統一，預覽頁撳列印先印） ---- */
 .print-count { margin: 14px 0 0; font-weight: 800; color: var(--green-dark); }
-#printSection { display: none; }
+
+.print-preview-toolbar {
+  display: flex; gap: 9px; flex-wrap: wrap; align-items: center;
+  margin-bottom: 10px;
+}
+.print-preview-toolbar .btn-primary { margin-left: auto; padding: 12px 22px; font-size: 16px; }
+.print-preview-hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.print-preview-scroll { overflow-x: auto; padding-bottom: 8px; -webkit-overflow-scrolling: touch; }
+
+/* 張清單本身：畫面預覽同列印共用同一套樣式，唔靠隱藏區塊切換 */
+.print-sheet {
+  min-width: 760px; max-width: 920px; margin: 0;
+  background: #fff; color: #000; border: 1px solid var(--line);
+  border-radius: 6px; box-shadow: var(--shadow); padding: 34px 38px 40px;
+  font-family: "PingFang HK", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+}
+.print-sheet h1 { text-align: center; font-size: 26px; letter-spacing: 8px; margin: 0 0 6px; }
+.print-meta {
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  color: #444; font-size: 13px; border-bottom: 2px solid #14532d;
+  padding-bottom: 10px; margin-bottom: 8px;
+}
+.print-criteria { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: #14532d; }
+.print-table {
+  display: table; width: 100%; min-width: 0; border-collapse: collapse;
+  font-size: 14px; background: #fff;
+}
+.print-table thead { display: table-header-group; }
+.print-table tfoot { display: table-footer-group; }
+.print-table tbody { display: table-row-group; }
+.print-table tr {
+  display: table-row; page-break-inside: avoid; break-inside: avoid;
+  border: 0; margin: 0; padding: 0; background: #fff;
+}
+.print-table th, .print-table td {
+  display: table-cell; padding: 8px 6px; text-align: center; vertical-align: middle;
+  border-bottom: 1px solid #ccc; background: #fff;
+}
+.print-table td::before { content: none; }
+.print-table th {
+  background: #14532d; color: #fff; font-size: 14px; letter-spacing: 0; white-space: nowrap;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.print-table tbody tr:nth-child(even) td {
+  background: #f4f7f4; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.print-table .print-name { text-align: left; }
+.print-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.print-table .print-count-col { width: 90px; }
+.print-table tfoot td {
+  font-weight: 700; border-top: 2px solid #14532d; background: #eaf2ea;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+@media (min-width: 1000px) { .print-sheet { margin: 0 auto; } }
+@media (max-width: 640px) {
+  .print-sheet { min-width: 620px; padding: 24px 18px 30px; }
+  .print-table { font-size: 13px; }
+  .print-table th, .print-table td { padding: 7px 4px; }
+}
 
 /* 列印員登入頁 */
 .print-only-card {
@@ -355,42 +413,18 @@ body.print-only .drawer-sep { display: none; }
 @media print {
   @page { size: A4; margin: 14mm; }
   body { background: #fff; }
-  body > *:not(#printSection) { display: none !important; }
-  #printSection {
-    display: block !important; color: #000;
-    font-family: "PingFang HK", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
-  }
-  #printSection h1 { text-align: center; font-size: 26px; letter-spacing: 8px; margin: 0 0 6px; }
-  .print-meta {
-    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-    color: #444; font-size: 13px; border-bottom: 2px solid #14532d;
-    padding-bottom: 10px; margin-bottom: 8px;
-  }
-  .print-criteria { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: #14532d; }
-  .print-table {
-    display: table; width: 100%; min-width: 0; border-collapse: collapse; font-size: 14px;
-  }
-  .print-table thead { display: table-header-group; }
-  .print-table tfoot { display: table-footer-group; }
-  .print-table tr { display: table-row; page-break-inside: avoid; break-inside: avoid; border: 0; margin: 0; padding: 0; }
-  .print-table th, .print-table td {
-    display: table-cell; padding: 8px 6px; text-align: center; vertical-align: middle;
-    border-bottom: 1px solid #ccc; background: #fff;
-  }
-  .print-table td::before { content: none; }
-  .print-table th {
-    background: #14532d; color: #fff; font-size: 14px; letter-spacing: 0;
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
-  }
-  .print-table tbody tr:nth-child(even) td {
-    background: #f4f7f4; -webkit-print-color-adjust: exact; print-color-adjust: exact;
-  }
-  .print-table .print-name { text-align: left; }
-  .print-table .num { text-align: right; font-variant-numeric: tabular-nums; }
-  .print-table .print-count-col { width: 90px; }
-  .print-table tfoot td {
-    font-weight: 700; border-top: 2px solid #14532d; background: #eaf2ea;
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  /* 淨係印預覽頁張清單：收起 app 外框、工具列同提示 */
+  body.print-preview-active .topbar, body.print-preview-active .side-drawer,
+  body.print-preview-active .drawer-backdrop, body.print-preview-active .mode-banner,
+  body.print-preview-active .footer, body.print-preview-active .loading-overlay,
+  body.print-preview-active .modal-backdrop, body.print-preview-active .toast,
+  body.print-preview-active #loginView,
+  .print-preview-toolbar, .print-preview-hint { display: none !important; }
+  body.print-preview-active .page { width: auto; margin: 0; padding: 0; }
+  .print-preview-scroll { overflow: visible; padding: 0; }
+  .print-sheet {
+    min-width: 0; max-width: none; margin: 0; padding: 0;
+    border: 0; border-radius: 0; box-shadow: none;
   }
 }
 
@@ -508,6 +542,19 @@ body.print-only .drawer-sep { display: none; }
       <section id="detailView" hidden></section>
       <section id="usersView" hidden></section>
 
+      <!-- 列印預覽頁：篩選完先喺度睇成張清單，撳「列印」先印（Safari 直接印唔穩定） -->
+      <section id="printPreviewView" hidden>
+        <div class="print-preview-toolbar">
+          <button type="button" class="btn btn-ghost" id="printPreviewBackBtn">← 返回</button>
+          <button type="button" class="btn btn-ghost" id="printPreviewRefilterBtn">重新篩選</button>
+          <button type="button" class="btn btn-primary" id="printPreviewPrintBtn">🖨 列印</button>
+        </div>
+        <p class="print-preview-hint">確認下面清單啱先撳「列印」。如果 iPhone／iPad Safari 撳列印冇反應，可以用分享選單入面嘅「列印」。</p>
+        <div class="print-preview-scroll">
+          <div class="print-sheet" id="printPreviewSheet"></div>
+        </div>
+      </section>
+
       <!-- 列印員登入頁：淨係列印清單同登出 -->
       <section id="printOnlyView" hidden>
         <div class="print-only-card">
@@ -538,9 +585,6 @@ body.print-only .drawer-sep { display: none; }
       <div id="modalBody"></div>
     </section>
   </div>
-
-  <!-- 列印清單：平時隱藏，列印嗰陣 @media print 只顯示呢度 -->
-  <section id="printSection" aria-hidden="true"></section>
 
   <input id="photoInput" type="file" accept="image/*" hidden>
   <datalist id="partyList"></datalist>
@@ -898,7 +942,11 @@ if (typeof document !== 'undefined') {
     printOnlyPrintBtn: $('#printOnlyPrintBtn'), printOnlyLogoutBtn: $('#printOnlyLogoutBtn'),
     exportTxBtn: $('#exportTxBtn'), exportProductsBtn: $('#exportProductsBtn'),
     drawerExportTxBtn: $('#drawerExportTxBtn'), drawerExportProductsBtn: $('#drawerExportProductsBtn'),
-    printBtn: $('#printBtn'), drawerPrintBtn: $('#drawerPrintBtn'), printSection: $('#printSection'),
+    printBtn: $('#printBtn'), drawerPrintBtn: $('#drawerPrintBtn'),
+    printPreviewView: $('#printPreviewView'), printPreviewSheet: $('#printPreviewSheet'),
+    printPreviewBackBtn: $('#printPreviewBackBtn'),
+    printPreviewRefilterBtn: $('#printPreviewRefilterBtn'),
+    printPreviewPrintBtn: $('#printPreviewPrintBtn'),
     seedBanner: $('#seedBanner'), seedBtn: $('#seedBtn'), seedDismissBtn: $('#seedDismissBtn'),
     listView: $('#listView'), detailView: $('#detailView'), usersView: $('#usersView'),
     summaryGrid: $('#summaryGrid'), searchInput: $('#searchInput'), sortSelect: $('#sortSelect'),
@@ -929,6 +977,7 @@ if (typeof document !== 'undefined') {
   let shardCounts = {}; // shardId -> 件數
   let activeCategory = '全部';
   let detail = null; // { code, product, transactions, photoUrl, photoLoading }
+  let printPreviewData = null; // { filters, rows, totals, printedAt, printer, roleLabel, totalCount }
   let photoTargetCode = '';
   let toastTimer = null;
   let loadingCount = 0;
@@ -999,7 +1048,7 @@ if (typeof document !== 'undefined') {
   const closeDrawer = () => setDrawer(false);
 
   function updateDrawerActive(view) {
-    const activeKey = view === 'users' ? 'users' : view === 'print' ? 'print' : 'list';
+    const activeKey = view === 'users' ? 'users' : (view === 'print' || view === 'print-preview') ? 'print' : 'list';
     els.sideDrawer.querySelectorAll('.drawer-item[data-drawer]').forEach(item => {
       item.classList.toggle('active', item.dataset.drawer === activeKey);
     });
@@ -1059,6 +1108,8 @@ if (typeof document !== 'undefined') {
     currentUser = user;
     profile = null;
     detail = null;
+    printPreviewData = null;
+    document.body.classList.remove('print-preview-active');
     if (!user) {
       summaries.clear();
       showLogin();
@@ -1187,21 +1238,33 @@ if (typeof document !== 'undefined') {
     if (item) return { view: 'detail', code: decodeURIComponent(item[1]) };
     if (hash === '#/users') return { view: 'users' };
     if (hash === '#/print') return { view: 'print' };
+    if (hash === '#/print-preview') return { view: 'print-preview' };
     return { view: 'list' };
   }
 
   async function render() {
     if (!profile) return;
     const route = currentRoute();
-    // 列印員只可以去列印頁；其他人唔使去列印頁（用篩選表就得）。
-    if (isPrintOnly() && route.view !== 'print') { location.hash = '#/print'; return; }
+    // 列印員只可以去列印頁同列印預覽頁；其他人唔使去列印頁（用篩選表就得）。
+    if (isPrintOnly() && route.view !== 'print' && route.view !== 'print-preview') { location.hash = '#/print'; return; }
     if (!isPrintOnly() && route.view === 'print') { location.hash = '#/'; return; }
+    // 預覽頁：管理員／列印員先入得，而且要有篩選完嘅數據
+    // （refresh 或者直接打網址冇數據，就彈返去清單／列印頁重新篩選）。
+    if (route.view === 'print-preview' && (!canPrint() || !printPreviewData)) {
+      location.hash = isPrintOnly() ? '#/print' : '#/';
+      return;
+    }
     updateDrawerActive(route.view);
+    document.body.classList.toggle('print-preview-active', route.view === 'print-preview');
     els.listView.hidden = route.view !== 'list';
     els.detailView.hidden = route.view !== 'detail';
     els.usersView.hidden = route.view !== 'users';
     els.printOnlyView.hidden = route.view !== 'print';
+    els.printPreviewView.hidden = route.view !== 'print-preview';
     if (route.view === 'print') {
+      window.scrollTo({ top: 0 });
+    } else if (route.view === 'print-preview') {
+      renderPrintPreview();
       window.scrollTo({ top: 0 });
     } else if (route.view === 'list') {
       renderList();
@@ -2101,9 +2164,16 @@ if (typeof document !== 'undefined') {
   function openPrintDialog() {
     if (!canPrint()) return;
     const categories = ['全部', ...new Set([...summaries.values()].map(s => s.category || '其他'))];
-    const preCategory = categories.includes(activeCategory) ? activeCategory : '全部';
-    const preKeyword = els.searchInput.value.trim();
-    const preSort = PRINT_SORT_LABELS[els.sortSelect.value] ? els.sortSelect.value : 'code';
+    // 由預覽頁「重新篩選」入嚟就預填返上次條件；否則跟清單現有搜尋／分類／排序。
+    const prev = printPreviewData && printPreviewData.filters;
+    const preCategory = prev && categories.includes(prev.category) ? prev.category
+      : categories.includes(activeCategory) ? activeCategory : '全部';
+    const preKeyword = prev ? String(prev.keyword || '') : els.searchInput.value.trim();
+    const preStatus = prev && PRINT_STATUS_LABELS[prev.status] ? prev.status : 'all';
+    const preLowThreshold = prev && prev.lowThreshold !== undefined && prev.lowThreshold !== ''
+      ? prev.lowThreshold : 10;
+    const preSort = prev && PRINT_SORT_LABELS[prev.sort] ? prev.sort
+      : PRINT_SORT_LABELS[els.sortSelect.value] ? els.sortSelect.value : 'code';
     openModal('列印清單', `
       <form id="printForm">
         <div class="form-grid">
@@ -2121,12 +2191,12 @@ if (typeof document !== 'undefined') {
             <label for="printStatus">存貨狀態</label>
             <select id="printStatus">
               ${Object.entries(PRINT_STATUS_LABELS).map(([value, label]) =>
-                `<option value="${value}">${value === 'low-available' ? '可用數量低過…' : label}</option>`).join('')}
+                `<option value="${value}" ${value === preStatus ? 'selected' : ''}>${value === 'low-available' ? '可用數量低過…' : label}</option>`).join('')}
             </select>
           </div>
           <div class="field">
             <label for="printLowThreshold">可用數量低過</label>
-            <input id="printLowThreshold" type="number" min="0" step="1" value="10" disabled>
+            <input id="printLowThreshold" type="number" min="0" step="1" value="${escapeHtml(preLowThreshold)}" disabled>
           </div>
           <div class="field full">
             <label for="printSort">排序</label>
@@ -2140,7 +2210,7 @@ if (typeof document !== 'undefined') {
         <div class="form-error" id="formError"></div>
         <div class="form-actions">
           <button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>
-          <button type="submit" class="btn btn-primary" id="printConfirmBtn">列印</button>
+          <button type="submit" class="btn btn-primary" id="printConfirmBtn">預覽清單</button>
         </div>
       </form>`);
 
@@ -2172,24 +2242,44 @@ if (typeof document !== 'undefined') {
         showFormError('請填寫「可用數量低過」嘅數字（0 或以上）。');
         return;
       }
-      printStockList(filters);
+      showPrintPreview(filters);
     });
   }
 
-  function printStockList(filters) {
+  // 全平台統一：篩選完去 HTML 預覽頁，喺預覽頁撳「列印」先印
+  // （Safari 由彈窗直接叫列印會冇反應；預覽頁成張清單可見，列印最穩陣）。
+  function showPrintPreview(filters) {
     if (!canPrint()) return;
     const rows = filterPrintItems([...summaries.values()], filters);
-    const totals = printTotals(rows);
     const now = new Date();
     const pad = n => String(n).padStart(2, '0');
-    const printedAt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    const printer = profile.username || profile.email || '';
-    els.printSection.innerHTML = `
+    printPreviewData = {
+      filters,
+      rows,
+      totals: printTotals(rows),
+      printedAt: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+      printer: profile.username || profile.email || '',
+      roleLabel: uiRoleLabel(profile),
+      totalCount: summaries.size
+    };
+    closeModal();
+    if (location.hash === '#/print-preview') render();
+    else location.hash = '#/print-preview';
+  }
+
+  function renderPrintPreview() {
+    if (!printPreviewData) return;
+    els.printPreviewSheet.innerHTML = printSheetHtml(printPreviewData);
+  }
+
+  function printSheetHtml(data) {
+    const { filters, rows, totals } = data;
+    return `
       <h1>存貨清單</h1>
       <div class="print-meta">
-        <span>列印日期：${printedAt}</span>
-        <span>共 ${rows.length} 件貨品（全部 ${summaries.size} 件）</span>
-        <span>列印者：${escapeHtml(printer)}（${escapeHtml(uiRoleLabel(profile))}）</span>
+        <span>列印日期：${escapeHtml(data.printedAt)}</span>
+        <span>共 ${rows.length} 件貨品（全部 ${data.totalCount} 件）</span>
+        <span>列印者：${escapeHtml(data.printer)}（${escapeHtml(data.roleLabel)}）</span>
       </div>
       <p class="print-criteria">${escapeHtml(printCriteriaText(filters))}</p>
       <table class="print-table">
@@ -2218,8 +2308,6 @@ if (typeof document !== 'undefined') {
           <td></td>
         </tr></tfoot>
       </table>`;
-    closeModal();
-    window.print();
   }
 
   /* ---------- CSV 匯出 ---------- */
@@ -2364,6 +2452,14 @@ if (typeof document !== 'undefined') {
   });
   els.printOnlyPrintBtn.addEventListener('click', openPrintDialog);
   els.printOnlyLogoutBtn.addEventListener('click', doLogout);
+  els.printPreviewBackBtn.addEventListener('click', () => {
+    location.hash = isPrintOnly() ? '#/print' : '#/';
+  });
+  els.printPreviewRefilterBtn.addEventListener('click', openPrintDialog);
+  // 直接喺用戶撳掣嘅 handler 入面叫列印（Safari 需要 user gesture）。
+  els.printPreviewPrintBtn.addEventListener('click', () => {
+    if (canPrint() && printPreviewData) window.print();
+  });
   els.photoInput.addEventListener('change', async () => {
     const file = els.photoInput.files[0];
     if (!file || !detail || detail.code !== photoTargetCode) return;
