@@ -377,8 +377,8 @@ tr:last-child td { border-bottom: 0; }
       <div class="top-actions">
         <span class="user-chip" id="userChip"></span>
         <button class="btn btn-ghost" id="usersBtn" type="button" hidden>用戶管理</button>
-        <button class="btn btn-ghost" id="exportTxBtn" type="button">匯出交易 CSV</button>
-        <button class="btn btn-ghost" id="exportProductsBtn" type="button">匯出貨品 CSV</button>
+        <button class="btn btn-ghost" id="exportTxBtn" type="button" hidden>匯出交易 CSV</button>
+        <button class="btn btn-ghost" id="exportProductsBtn" type="button" hidden>匯出貨品 CSV</button>
         <button class="btn btn-primary" id="addProductBtn" type="button">＋ 新增貨品</button>
         <button class="btn btn-ghost" id="logoutBtn" type="button">登出</button>
       </div>
@@ -400,8 +400,8 @@ tr:last-child td { border-bottom: 0; }
         <button type="button" class="drawer-item" data-drawer="add" id="drawerAddBtn"><span aria-hidden="true">＋</span>新增貨品</button>
         <button type="button" class="drawer-item" data-drawer="users" id="drawerUsersBtn" hidden><span aria-hidden="true">👥</span>用戶管理</button>
         <div class="drawer-sep" role="separator"></div>
-        <button type="button" class="drawer-item" data-drawer="export-products"><span aria-hidden="true">⬇</span>匯出貨品 CSV</button>
-        <button type="button" class="drawer-item" data-drawer="export-tx"><span aria-hidden="true">⬇</span>匯出交易 CSV</button>
+        <button type="button" class="drawer-item" data-drawer="export-products" id="drawerExportProductsBtn" hidden><span aria-hidden="true">⬇</span>匯出貨品 CSV</button>
+        <button type="button" class="drawer-item" data-drawer="export-tx" id="drawerExportTxBtn" hidden><span aria-hidden="true">⬇</span>匯出交易 CSV</button>
         <div class="drawer-sep" role="separator"></div>
         <button type="button" class="drawer-item" data-drawer="logout"><span aria-hidden="true">⎋</span>登出</button>
       </div>
@@ -732,6 +732,8 @@ if (typeof document !== 'undefined') {
     drawerOpenBtn: $('#drawerOpenBtn'), drawerCloseBtn: $('#drawerCloseBtn'),
     sideDrawer: $('#sideDrawer'), drawerBackdrop: $('#drawerBackdrop'),
     drawerUser: $('#drawerUser'), drawerAddBtn: $('#drawerAddBtn'), drawerUsersBtn: $('#drawerUsersBtn'),
+    exportTxBtn: $('#exportTxBtn'), exportProductsBtn: $('#exportProductsBtn'),
+    drawerExportTxBtn: $('#drawerExportTxBtn'), drawerExportProductsBtn: $('#drawerExportProductsBtn'),
     seedBanner: $('#seedBanner'), seedBtn: $('#seedBtn'), seedDismissBtn: $('#seedDismissBtn'),
     listView: $('#listView'), detailView: $('#detailView'), usersView: $('#usersView'),
     summaryGrid: $('#summaryGrid'), searchInput: $('#searchInput'), sortSelect: $('#sortSelect'),
@@ -917,6 +919,10 @@ if (typeof document !== 'undefined') {
         els.drawerUser.textContent = els.userChip.textContent;
         els.usersBtn.hidden = !isAdmin();
         els.drawerUsersBtn.hidden = !isAdmin();
+        els.exportTxBtn.hidden = !isAdmin();
+        els.exportProductsBtn.hidden = !isAdmin();
+        els.drawerExportTxBtn.hidden = !isAdmin();
+        els.drawerExportProductsBtn.hidden = !isAdmin();
         els.addProductBtn.hidden = !canEdit();
         els.drawerAddBtn.hidden = !canEdit();
         rememberParties([]);
@@ -1925,6 +1931,7 @@ if (typeof document !== 'undefined') {
   }
 
   function exportProducts() {
+    if (!isAdmin()) return;
     const rows = [['貨品編號', '分類', '品名', '包裝／單位', '存入總數', '提出總數', '結存', '客戶留貨', '可用數量']];
     const sorted = [...summaries.values()].sort((a, b) => String(a.code).localeCompare(String(b.code)));
     for (const s of sorted) {
@@ -1935,6 +1942,7 @@ if (typeof document !== 'undefined') {
   }
 
   async function exportTransactions() {
+    if (!isAdmin()) return;
     if (!confirm('匯出全部交易會讀取資料庫入面所有交易記錄，繼續？')) return;
     try {
       const rows = await withLoading('匯出交易中…', async () => {
