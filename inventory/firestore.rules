@@ -1,0 +1,106 @@
+rules_version = '2';
+
+// 存貨系統 Firestore security rules（正式接駁 Firebase 時使用）
+// 白名單：Firestore 入面要有 users/{uid} 文件，role 係 admin / editor / viewer。
+// 第一個 admin 要喺 Firebase Console 手動建立，唔好開放俾任何登入用戶自己建立。
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(userPath());
+    }
+
+    function role() {
+      return get(userPath()).data.role;
+    }
+
+    function canRead() {
+      return hasProfile() && role() in ['admin', 'editor', 'viewer'];
+    }
+
+    function canEdit() {
+      return hasProfile() && role() in ['admin', 'editor'];
+    }
+
+    function isAdmin() {
+      return hasProfile() && role() == 'admin';
+    }
+
+    function validProduct(data) {
+      return data.keys().hasOnly([
+          'code', 'name', 'category', 'unit', 'photoUrl',
+          'totalIn', 'totalOut', 'balance', 'reserved', 'available',
+          'active', 'createdAt', 'updatedAt'
+        ])
+        && data.code is string && data.code.size() > 0 && data.code.size() <= 20
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.category is string && data.category.size() <= 30
+        && data.unit is string && data.unit.size() <= 40
+        && data.photoUrl is string && data.photoUrl.size() <= 500
+        && data.totalIn is number && data.totalIn >= 0
+        && data.totalOut is number && data.totalOut >= 0
+        && data.balance is number && data.balance >= 0
+        && data.reserved is number && data.reserved >= 0
+        && data.available is number && data.available >= 0
+        && data.balance == data.totalIn - data.totalOut
+        && data.available == data.balance - data.reserved
+        && data.active is bool;
+    }
+
+    function validTransaction(data) {
+      return data.keys().hasOnly([
+          'productCode', 'type', 'date', 'docNo', 'party', 'qty', 'note',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.productCode is string && data.productCode.size() > 0 && data.productCode.size() <= 20
+        && data.type in ['in', 'out', 'reserve', 'fulfill']
+        && data.date is string && data.date.size() == 10
+        && data.docNo is string && data.docNo.size() <= 40
+        && data.party is string && data.party.size() <= 60
+        && data.qty is number && data.qty > 0
+        && data.note is string && data.note.size() <= 160
+        && data.createdBy is string;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /products/{productCode} {
+      allow read: if canRead();
+      allow create: if canEdit()
+        && validProduct(request.resource.data)
+        && request.resource.data.code == productCode;
+      allow update: if canEdit()
+        && validProduct(request.resource.data)
+        && request.resource.data.code == resource.data.code;
+      allow delete: if isAdmin();
+    }
+
+    match /transactions/{transactionId} {
+      allow read: if canRead();
+      allow create: if canEdit()
+        && validTransaction(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if canEdit()
+        && validTransaction(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.productCode == resource.data.productCode;
+      allow delete: if isAdmin();
+    }
+
+    // 其他所有路徑一律拒絕。
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
