@@ -164,7 +164,7 @@ tr:last-child td { border-bottom: 0; }
 .footer { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; padding: 0 16px 30px; color: var(--muted); font-size: 13px; }
 .text-btn { border: 0; background: none; color: var(--green-dark); font-weight: 800; text-decoration: underline; }
 .modal-backdrop {
-  position: fixed; inset: 0; z-index: 50; display: grid; place-items: end center;
+  position: fixed; inset: 0; z-index: 75; display: grid; place-items: end center;
   background: rgba(20, 28, 23, .55); padding: 14px;
 }
 .modal-backdrop[hidden] { display: none; }
@@ -336,6 +336,51 @@ tr:last-child td { border-bottom: 0; }
   body.drawer-open { overflow: hidden; }
 }
 
+/* ---- 列印清單 ---- */
+.print-count { margin: 14px 0 0; font-weight: 800; color: var(--green-dark); }
+#printSection { display: none; }
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body { background: #fff; }
+  body > *:not(#printSection) { display: none !important; }
+  #printSection {
+    display: block !important; color: #000;
+    font-family: "PingFang HK", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  }
+  #printSection h1 { text-align: center; font-size: 26px; letter-spacing: 8px; margin: 0 0 6px; }
+  .print-meta {
+    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    color: #444; font-size: 13px; border-bottom: 2px solid #14532d;
+    padding-bottom: 10px; margin-bottom: 8px;
+  }
+  .print-criteria { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: #14532d; }
+  .print-table {
+    display: table; width: 100%; min-width: 0; border-collapse: collapse; font-size: 14px;
+  }
+  .print-table thead { display: table-header-group; }
+  .print-table tfoot { display: table-footer-group; }
+  .print-table tr { display: table-row; page-break-inside: avoid; break-inside: avoid; border: 0; margin: 0; padding: 0; }
+  .print-table th, .print-table td {
+    display: table-cell; padding: 8px 6px; text-align: center; vertical-align: middle;
+    border-bottom: 1px solid #ccc; background: #fff;
+  }
+  .print-table td::before { content: none; }
+  .print-table th {
+    background: #14532d; color: #fff; font-size: 14px; letter-spacing: 0;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .print-table tbody tr:nth-child(even) td {
+    background: #f4f7f4; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .print-table .print-name { text-align: left; }
+  .print-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .print-table .print-count-col { width: 90px; }
+  .print-table tfoot td {
+    font-weight: 700; border-top: 2px solid #14532d; background: #eaf2ea;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+}
+
 </style>
 </head>
 <body>
@@ -377,6 +422,7 @@ tr:last-child td { border-bottom: 0; }
       <div class="top-actions">
         <span class="user-chip" id="userChip"></span>
         <button class="btn btn-ghost" id="usersBtn" type="button" hidden>用戶管理</button>
+        <button class="btn btn-ghost" id="printBtn" type="button" hidden>列印清單</button>
         <button class="btn btn-ghost" id="exportTxBtn" type="button" hidden>匯出交易 CSV</button>
         <button class="btn btn-ghost" id="exportProductsBtn" type="button" hidden>匯出貨品 CSV</button>
         <button class="btn btn-primary" id="addProductBtn" type="button">＋ 新增貨品</button>
@@ -400,6 +446,7 @@ tr:last-child td { border-bottom: 0; }
         <button type="button" class="drawer-item" data-drawer="add" id="drawerAddBtn"><span aria-hidden="true">＋</span>新增貨品</button>
         <button type="button" class="drawer-item" data-drawer="users" id="drawerUsersBtn" hidden><span aria-hidden="true">👥</span>用戶管理</button>
         <div class="drawer-sep" role="separator"></div>
+        <button type="button" class="drawer-item" data-drawer="print" id="drawerPrintBtn" hidden><span aria-hidden="true">🖨</span>列印清單</button>
         <button type="button" class="drawer-item" data-drawer="export-products" id="drawerExportProductsBtn" hidden><span aria-hidden="true">⬇</span>匯出貨品 CSV</button>
         <button type="button" class="drawer-item" data-drawer="export-tx" id="drawerExportTxBtn" hidden><span aria-hidden="true">⬇</span>匯出交易 CSV</button>
         <div class="drawer-sep" role="separator"></div>
@@ -467,6 +514,9 @@ tr:last-child td { border-bottom: 0; }
       <div id="modalBody"></div>
     </section>
   </div>
+
+  <!-- 列印清單：平時隱藏，列印嗰陣 @media print 只顯示呢度 -->
+  <section id="printSection" aria-hidden="true"></section>
 
   <input id="photoInput" type="file" accept="image/*" hidden>
   <datalist id="partyList"></datalist>
@@ -651,6 +701,74 @@ function scaledSize(width, height, maxEdge) {
   };
 }
 
+/* ---------------- 列印清單篩選（純邏輯） ---------------- */
+
+const PRINT_STATUS_LABELS = {
+  all: '全部',
+  'has-balance': '有結存',
+  'no-balance': '冇結存',
+  'has-reserved': '有留貨',
+  'low-available': '可用數量低過'
+};
+const PRINT_SORT_LABELS = {
+  code: '編號',
+  name: '品名',
+  'balance-desc': '結存（多至少）',
+  'available-asc': '可用數量（少至多）'
+};
+
+// filters: { category, keyword, status, lowThreshold, sort }
+function filterPrintItems(items, filters = {}) {
+  const category = filters.category || '全部';
+  const keyword = String(filters.keyword || '').trim().toLowerCase();
+  const status = PRINT_STATUS_LABELS[filters.status] ? filters.status : 'all';
+  const lowThreshold = Number(filters.lowThreshold);
+  const sort = PRINT_SORT_LABELS[filters.sort] ? filters.sort : 'code';
+  const rows = [...items]
+    .filter(s => category === '全部' || (s.category || '其他') === category)
+    .filter(s => !keyword || [s.code, s.name].join(' ').toLowerCase().includes(keyword))
+    .filter(s => {
+      if (status === 'has-balance') return (s.balance || 0) > 0;
+      if (status === 'no-balance') return (s.balance || 0) <= 0;
+      if (status === 'has-reserved') return (s.reserved || 0) > 0;
+      if (status === 'low-available') return Number.isFinite(lowThreshold) && (s.available || 0) < lowThreshold;
+      return true;
+    });
+  rows.sort((a, b) => {
+    if (sort === 'name') return String(a.name).localeCompare(String(b.name), 'zh-Hant-HK') || String(a.code).localeCompare(String(b.code));
+    if (sort === 'balance-desc') return (b.balance || 0) - (a.balance || 0) || String(a.code).localeCompare(String(b.code));
+    if (sort === 'available-asc') return (a.available || 0) - (b.available || 0) || String(a.code).localeCompare(String(b.code));
+    return String(a.code).localeCompare(String(b.code));
+  });
+  return rows;
+}
+
+// 列印紙上要清楚列明篩選咗啲乜；冇篩就寫「全部貨品」。
+function printCriteriaText(filters = {}) {
+  const parts = [];
+  const category = filters.category || '全部';
+  const keyword = String(filters.keyword || '').trim();
+  const status = PRINT_STATUS_LABELS[filters.status] ? filters.status : 'all';
+  const sort = PRINT_SORT_LABELS[filters.sort] ? filters.sort : 'code';
+  if (category !== '全部') parts.push(`分類＝${category}`);
+  if (keyword) parts.push(`關鍵字＝「${keyword}」`);
+  if (status === 'low-available') parts.push(`存貨狀態＝可用數量低過 ${Number(filters.lowThreshold)}`);
+  else if (status !== 'all') parts.push(`存貨狀態＝${PRINT_STATUS_LABELS[status]}`);
+  if (!parts.length && sort === 'code') return '篩選條件：全部貨品';
+  parts.push(`排序＝${PRINT_SORT_LABELS[sort]}`);
+  return `篩選條件：${parts.join('；')}`;
+}
+
+function printTotals(rows) {
+  const totals = { balance: 0, reserved: 0, available: 0 };
+  for (const s of rows) {
+    totals.balance += s.balance || 0;
+    totals.reserved += s.reserved || 0;
+    totals.available += s.available || 0;
+  }
+  return totals;
+}
+
 /* ---------------- 示範數據（首次匯入用） ---------------- */
 
 const SEED_PRODUCTS = [
@@ -714,6 +832,7 @@ if (typeof module !== 'undefined' && module.exports) {
     emptyTotals, applyTransaction, sortTransactions, computeTotals, runningRows,
     validateTransactionSet, totalsError, summaryFromProduct, shardIdForIndex,
     chooseShard, validateUsername, usernameToEmail, photoEncodeSteps, scaledSize,
+    PRINT_STATUS_LABELS, PRINT_SORT_LABELS, filterPrintItems, printCriteriaText, printTotals,
     SEED_PRODUCTS, SEED_PHOTOS, makeSeedTransactions
   };
 }
@@ -734,6 +853,7 @@ if (typeof document !== 'undefined') {
     drawerUser: $('#drawerUser'), drawerAddBtn: $('#drawerAddBtn'), drawerUsersBtn: $('#drawerUsersBtn'),
     exportTxBtn: $('#exportTxBtn'), exportProductsBtn: $('#exportProductsBtn'),
     drawerExportTxBtn: $('#drawerExportTxBtn'), drawerExportProductsBtn: $('#drawerExportProductsBtn'),
+    printBtn: $('#printBtn'), drawerPrintBtn: $('#drawerPrintBtn'), printSection: $('#printSection'),
     seedBanner: $('#seedBanner'), seedBtn: $('#seedBtn'), seedDismissBtn: $('#seedDismissBtn'),
     listView: $('#listView'), detailView: $('#detailView'), usersView: $('#usersView'),
     summaryGrid: $('#summaryGrid'), searchInput: $('#searchInput'), sortSelect: $('#sortSelect'),
@@ -923,6 +1043,8 @@ if (typeof document !== 'undefined') {
         els.exportProductsBtn.hidden = !isAdmin();
         els.drawerExportTxBtn.hidden = !isAdmin();
         els.drawerExportProductsBtn.hidden = !isAdmin();
+        els.printBtn.hidden = !isAdmin();
+        els.drawerPrintBtn.hidden = !isAdmin();
         els.addProductBtn.hidden = !canEdit();
         els.drawerAddBtn.hidden = !canEdit();
         rememberParties([]);
@@ -1914,6 +2036,132 @@ if (typeof document !== 'undefined') {
     }
   }
 
+  /* ---------- 列印清單（管理員） ---------- */
+
+  function openPrintDialog() {
+    if (!isAdmin()) return;
+    const categories = ['全部', ...new Set([...summaries.values()].map(s => s.category || '其他'))];
+    const preCategory = categories.includes(activeCategory) ? activeCategory : '全部';
+    const preKeyword = els.searchInput.value.trim();
+    const preSort = PRINT_SORT_LABELS[els.sortSelect.value] ? els.sortSelect.value : 'code';
+    openModal('列印清單', `
+      <form id="printForm">
+        <div class="form-grid">
+          <div class="field">
+            <label for="printCategory">分類</label>
+            <select id="printCategory">
+              ${categories.map(c => `<option value="${escapeHtml(c)}" ${c === preCategory ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="printKeyword">關鍵字（編號或品名）</label>
+            <input id="printKeyword" value="${escapeHtml(preKeyword)}" placeholder="留空即係唔篩" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="printStatus">存貨狀態</label>
+            <select id="printStatus">
+              ${Object.entries(PRINT_STATUS_LABELS).map(([value, label]) =>
+                `<option value="${value}">${value === 'low-available' ? '可用數量低過…' : label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="printLowThreshold">可用數量低過</label>
+            <input id="printLowThreshold" type="number" min="0" step="1" value="10" disabled>
+          </div>
+          <div class="field full">
+            <label for="printSort">排序</label>
+            <select id="printSort">
+              ${Object.entries(PRINT_SORT_LABELS).map(([value, label]) =>
+                `<option value="${value}" ${value === preSort ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <p class="print-count" id="printCount" aria-live="polite"></p>
+        <div class="form-error" id="formError"></div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>
+          <button type="submit" class="btn btn-primary" id="printConfirmBtn">列印</button>
+        </div>
+      </form>`);
+
+    const readFilters = () => ({
+      category: $('#printCategory').value,
+      keyword: $('#printKeyword').value,
+      status: $('#printStatus').value,
+      lowThreshold: $('#printLowThreshold').value,
+      sort: $('#printSort').value
+    });
+    const updateCount = () => {
+      const filters = readFilters();
+      $('#printLowThreshold').disabled = filters.status !== 'low-available';
+      const count = filterPrintItems([...summaries.values()], filters).length;
+      $('#printCount').textContent = `符合條件：${count} 件（全部 ${summaries.size} 件）`;
+      $('#printConfirmBtn').disabled = count === 0;
+    };
+    for (const id of ['printCategory', 'printKeyword', 'printStatus', 'printLowThreshold', 'printSort']) {
+      $('#' + id).addEventListener('input', updateCount);
+      $('#' + id).addEventListener('change', updateCount);
+    }
+    updateCount();
+
+    $('#printForm').addEventListener('submit', event => {
+      event.preventDefault();
+      const filters = readFilters();
+      if (filters.status === 'low-available' &&
+          (!Number.isFinite(Number(filters.lowThreshold)) || Number(filters.lowThreshold) < 0)) {
+        showFormError('請填寫「可用數量低過」嘅數字（0 或以上）。');
+        return;
+      }
+      printStockList(filters);
+    });
+  }
+
+  function printStockList(filters) {
+    if (!isAdmin()) return;
+    const rows = filterPrintItems([...summaries.values()], filters);
+    const totals = printTotals(rows);
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const printedAt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const printer = profile.username || profile.email || '';
+    els.printSection.innerHTML = `
+      <h1>存貨清單</h1>
+      <div class="print-meta">
+        <span>列印日期：${printedAt}</span>
+        <span>共 ${rows.length} 件貨品（全部 ${summaries.size} 件）</span>
+        <span>列印者：${escapeHtml(printer)}（${escapeHtml(ROLE_LABELS[profile.role] || profile.role)}）</span>
+      </div>
+      <p class="print-criteria">${escapeHtml(printCriteriaText(filters))}</p>
+      <table class="print-table">
+        <thead><tr>
+          <th>編號</th><th>品名</th><th>分類</th><th>包裝</th>
+          <th class="num">結存</th><th class="num">留貨</th><th class="num">可用數量</th>
+          <th class="print-count-col">盤點實數</th>
+        </tr></thead>
+        <tbody>
+          ${rows.map(s => `<tr>
+            <td>${escapeHtml(s.code)}</td>
+            <td class="print-name">${escapeHtml(s.name)}</td>
+            <td>${escapeHtml(s.category || '其他')}</td>
+            <td>${escapeHtml(s.unit || '—')}</td>
+            <td class="num">${fmt(s.balance)}</td>
+            <td class="num">${fmt(s.reserved)}</td>
+            <td class="num">${fmt(s.available)}</td>
+            <td></td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot><tr>
+          <td colspan="4">總數</td>
+          <td class="num">${fmt(totals.balance)}</td>
+          <td class="num">${fmt(totals.reserved)}</td>
+          <td class="num">${fmt(totals.available)}</td>
+          <td></td>
+        </tr></tfoot>
+      </table>`;
+    closeModal();
+    window.print();
+  }
+
   /* ---------- CSV 匯出 ---------- */
 
   function csvCell(value) {
@@ -2018,6 +2266,7 @@ if (typeof document !== 'undefined') {
     if (action === 'list') location.hash = '#/';
     else if (action === 'add') openProductForm();
     else if (action === 'users') location.hash = '#/users';
+    else if (action === 'print') openPrintDialog();
     else if (action === 'export-products') exportProducts();
     else if (action === 'export-tx') exportTransactions();
     else if (action === 'logout') doLogout();
@@ -2037,6 +2286,7 @@ if (typeof document !== 'undefined') {
 
   els.addProductBtn.addEventListener('click', () => openProductForm());
   els.usersBtn.addEventListener('click', () => { location.hash = '#/users'; });
+  els.printBtn.addEventListener('click', openPrintDialog);
   $('#exportTxBtn').addEventListener('click', exportTransactions);
   $('#exportProductsBtn').addEventListener('click', exportProducts);
   $('#modalCloseBtn').addEventListener('click', closeModal);
