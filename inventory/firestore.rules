@@ -1,8 +1,13 @@
 rules_version = '2';
 
-// 存貨系統 Firestore security rules（正式接駁 Firebase 時使用）
-// 白名單：Firestore 入面要有 users/{uid} 文件，role 係 admin / editor / viewer。
-// 第一個 admin 要喺 Firebase Console 手動建立，唔好開放俾任何登入用戶自己建立。
+// 存貨系統 Firestore security rules
+// 白名單：users/{uid} 文件，role 係 admin / editor / viewer。
+// 第一個 admin 要喺 Firebase Console 手動建立。
+// 資料結構：
+//   summaryShards/{shardId}  打包摘要（約 500 件/包），清單/搜尋用
+//   products/{code}          貨品主檔 + 累計總數
+//   transactions/{id}        交易記錄（source of truth）
+//   photos/{photoId}         相片 AVIF bytes，同貨品分開存，撳入先讀
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -36,7 +41,8 @@ service cloud.firestore {
 
     function validProduct(data) {
       return data.keys().hasOnly([
-          'code', 'name', 'category', 'unit', 'photoUrl',
+          'code', 'name', 'category', 'unit', 'shardId',
+          'photoId', 'photoVersion',
           'totalIn', 'totalOut', 'balance', 'reserved', 'available',
           'active', 'createdAt', 'updatedAt'
         ])
@@ -44,7 +50,9 @@ service cloud.firestore {
         && data.name is string && data.name.size() > 0 && data.name.size() <= 80
         && data.category is string && data.category.size() <= 30
         && data.unit is string && data.unit.size() <= 40
-        && data.photoUrl is string && data.photoUrl.size() <= 500
+        && data.shardId is string && data.shardId.size() <= 20
+        && data.photoId is string && data.photoId.size() <= 60
+        && data.photoVersion is number && data.photoVersion >= 0
         && data.totalIn is number && data.totalIn >= 0
         && data.totalOut is number && data.totalOut >= 0
         && data.balance is number && data.balance >= 0
@@ -70,9 +78,32 @@ service cloud.firestore {
         && data.createdBy is string;
     }
 
+    function validPhoto(data) {
+      return data.keys().hasOnly([
+          'productCode', 'bytes', 'mime', 'width', 'height',
+          'version', 'updatedBy', 'updatedAt'
+        ])
+        && data.productCode is string && data.productCode.size() > 0 && data.productCode.size() <= 20
+        && data.bytes is bytes && data.bytes.size() > 0 && data.bytes.size() < 1048576
+        && data.mime in ['image/avif', 'image/webp', 'image/jpeg']
+        && data.width is number && data.width > 0 && data.width <= 2048
+        && data.height is number && data.height > 0 && data.height <= 2048
+        && data.version is number && data.version >= 1
+        && data.updatedBy is string;
+    }
+
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create, update, delete: if isAdmin();
+    }
+
+    // 打包摘要：items 係 map（code -> 摘要），內容由 app 維護，rules 只驗外層。
+    match /summaryShards/{shardId} {
+      allow read: if canRead();
+      allow create, update: if canEdit()
+        && request.resource.data.keys().hasOnly(['items', 'updatedAt'])
+        && request.resource.data.items is map;
+      allow delete: if isAdmin();
     }
 
     match /products/{productCode} {
@@ -95,6 +126,14 @@ service cloud.firestore {
         && validTransaction(request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.productCode == resource.data.productCode;
+      allow delete: if isAdmin();
+    }
+
+    match /photos/{photoId} {
+      allow read: if canRead();
+      allow create, update: if canEdit()
+        && validPhoto(request.resource.data)
+        && request.resource.data.updatedBy == request.auth.uid;
       allow delete: if isAdmin();
     }
 

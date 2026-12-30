@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>存貨系統 Firebase 連線測試</title>
+<style>
+  body { font-family: system-ui, -apple-system, "PingFang HK", "Microsoft JhengHei", sans-serif;
+         margin: 0; padding: 24px; background: #f6f7f9; color: #1c1e21; }
+  main { max-width: 560px; margin: 0 auto; background: #fff; border-radius: 16px;
+         padding: 24px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { color: #555; line-height: 1.6; }
+  button { font-size: 16px; padding: 12px 20px; border: 0; border-radius: 10px;
+           background: #1a73e8; color: #fff; cursor: pointer; margin: 4px 8px 4px 0; }
+  button.secondary { background: #e8eaed; color: #1c1e21; }
+  button:disabled { opacity: .5; }
+  #log { margin-top: 16px; background: #111; color: #d6ffd6; border-radius: 10px;
+         padding: 14px; font-family: ui-monospace, monospace; font-size: 13px;
+         white-space: pre-wrap; word-break: break-all; min-height: 120px; }
+  code { background: #eef1f4; padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+  <h1>存貨系統 Firebase 連線測試</h1>
+  <p>呢頁用嚟驗證 Google 登入、白名單同 Firestore rules。登入之後會顯示你嘅 UID；如果未有白名單記錄，照指示喺 Firebase Console 建立第一個 admin。</p>
+  <button id="login">用 Google 登入</button>
+  <button id="logout" class="secondary" disabled>登出</button>
+  <button id="retest" class="secondary">重新測試讀取</button>
+  <div id="log">準備中…</div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyAT5oJOL_02TMOE4gzSxlvltxxBE3wN8dE",
+  authDomain: "bkennysite.firebaseapp.com",
+  projectId: "bkennysite",
+  storageBucket: "bkennysite.firebasestorage.app",
+  messagingSenderId: "754120842265",
+  appId: "1:754120842265:web:9c3715c6d4e2f03808de88"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const logEl = document.getElementById('log');
+function log(msg) {
+  logEl.textContent += '\n' + msg;
+}
+function resetLog(msg) { logEl.textContent = msg; }
+
+async function testReads(user) {
+  resetLog('登入成功');
+  log('Email: ' + (user.email || '(無)'));
+  log('UID: ' + user.uid);
+  try {
+    const snap = await db.collection('users').doc(user.uid).get();
+    if (!snap.exists) {
+      log('');
+      log('⚠️ 未有白名單記錄（users/' + user.uid + ' 唔存在）。');
+      log('請去 Firebase Console → Firestore → 資料 → 新增集合：');
+      log('  集合 ID: users');
+      log('  文件 ID: ' + user.uid);
+      log('  欄位: role (string) = admin');
+      log('  欄位: email (string) = ' + (user.email || ''));
+      log('建立之後返嚟撳「重新測試讀取」。');
+      return;
+    }
+    const data = snap.data();
+    log('✅ 白名單記錄存在，role = ' + data.role);
+  } catch (e) {
+    log('❌ 讀取 users 失敗: ' + e.code + ' ' + e.message);
+    return;
+  }
+  try {
+    const shards = await db.collection('summaryShards').get();
+    log('✅ 讀取 summaryShards 成功，現有 ' + shards.size + ' 包摘要');
+  } catch (e) {
+    log('❌ 讀取 summaryShards 失敗: ' + e.code + ' ' + e.message);
+  }
+  try {
+    const products = await db.collection('products').limit(1).get();
+    log('✅ 讀取 products 成功，現有文件（抽樣）: ' + products.size);
+  } catch (e) {
+    log('❌ 讀取 products 失敗: ' + e.code + ' ' + e.message);
+  }
+  log('');
+  log('🎉 連線測試完成。');
+}
+
+document.getElementById('login').addEventListener('click', async () => {
+  try {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    await auth.signInWithPopup(provider);
+  } catch (e) {
+    resetLog('❌ 登入失敗: ' + e.code + ' ' + e.message);
+  }
+});
+document.getElementById('logout').addEventListener('click', () => auth.signOut());
+document.getElementById('retest').addEventListener('click', () => {
+  const user = auth.currentUser;
+  if (user) testReads(user);
+  else resetLog('未登入，請先用 Google 登入。');
+});
+
+auth.onAuthStateChanged((user) => {
+  document.getElementById('login').disabled = !!user;
+  document.getElementById('logout').disabled = !user;
+  if (user) testReads(user);
+  else resetLog('未登入。撳上面個掣用 Google 登入。');
+});
+</script>
+</body>
+</html>
