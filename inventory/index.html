@@ -647,15 +647,15 @@ body.print-only .drawer-sep { display: none; }
           </div>
 
           <div class="backup-block">
-            <h3>⬆ 匯入貨品 CSV</h3>
-            <p>用「匯出貨品 CSV」嘅檔案改：新編號開新貨（結存／留貨做期初數），舊編號更新品名／分類／包裝。改咗結存／留貨會出警告，逐項核對兼下載備份先入得。</p>
-            <button type="button" class="btn btn-ghost" id="importProductsBtn">揀貨品 CSV 匯入</button>
+            <h3>⬆ 匯入匯出檔（貨品）</h3>
+            <p>只接受「匯出貨品 CSV」嘅檔案改完放返入嚟（有貨品編號同存入總數欄）；批量範本請去批量輸入頁上載。新編號開新貨（結存／留貨做期初數），舊編號更新品名／分類／包裝。改咗結存／留貨會出警告，逐項核對兼下載備份先入得。</p>
+            <button type="button" class="btn btn-ghost" id="importProductsBtn">揀匯出檔（貨品）匯入</button>
           </div>
 
           <div class="backup-block">
-            <h3>⬆ 匯入交易 CSV</h3>
-            <p>用「匯出交易 CSV」嘅檔案改，唔好郁「交易ID」欄：有 ID 嘅行更新嗰筆，冇 ID 嘅新行新增交易。檔案入面刪走嘅行唔會刪資料庫。有錯誤成批唔入。</p>
-            <button type="button" class="btn btn-ghost" id="importTxBtn">揀交易 CSV 匯入</button>
+            <h3>⬆ 匯入匯出檔（交易）</h3>
+            <p>只接受「匯出交易 CSV」嘅檔案改完放返入嚟，唔好郁「交易ID」欄；批量範本請去批量輸入頁上載。有 ID 嘅行更新嗰筆，冇 ID 嘅新行新增交易。檔案入面刪走嘅行唔會刪資料庫。有錯誤成批唔入。</p>
+            <button type="button" class="btn btn-ghost" id="importTxBtn">揀匯出檔（交易）匯入</button>
           </div>
 
           <p class="backup-note">⚠ 匯入同還原都會改數據，入之前預覽會列明新增／更新／錯誤，確認先真正寫入。Excel 改 CSV 記得另存為「CSV UTF-8」，唔係中文會亂碼。</p>
@@ -1059,8 +1059,96 @@ function buildPdfFromJpegs(pages) {
 const PRODUCT_CSV_HEADERS = ['貨品編號', '分類', '品名', '包裝／單位', '存入總數', '提出總數', '結存', '客戶留貨', '可用數量'];
 const TX_CSV_HEADERS = ['貨品編號', '品名', '日期', '單號', '供應商／客戶', '類型', '數量', '結存', '留貨', '可用數量', '備註', '交易ID'];
 // 範本跟批量表格次序：品名第一，冇編號欄——編號係系統身份，匯入嗰陣自動派（匯入認欄名，次序唔拘）。
-const PRODUCT_TEMPLATE_HEADERS = ['品名', '分類', '包裝／單位', '結存', '客戶留貨'];
-const TX_TEMPLATE_HEADERS = ['貨品編號', '日期', '單號', '供應商／客戶', '類型', '數量', '備註', '交易ID'];
+const PRODUCT_TEMPLATE_HEADERS = ['品名', '分類', '包裝／單位', '期初結存', '期初留貨'];
+const TX_TEMPLATE_HEADERS = ['貨品編號或品名', '日期', '單號', '供應商／客戶', '類型', '數量', '備註'];
+const BATCH_TEMPLATE_FILENAMES = { products: '批量貨品範本.csv', transactions: '批量交易範本.csv' };
+
+// 批量範本同匯出／匯入檔用表頭簽名分清，唔俾入錯門口：
+// 批量貨品冇編號、欄名係期初結存／期初留貨；批量交易冇交易ID、第一欄係貨品編號或品名。
+// 匯出貨品有貨品編號+存入總數；匯出交易有交易ID。
+function classifyCsvHeaders(headerRow, kind) {
+  const headers = (headerRow || []).map(h => String(h).trim().replace(/^\uFEFF/, ''));
+  const exact = expected => headers.length === expected.length
+    && expected.every((h, i) => headers[i] === h);
+  if (kind === 'products') {
+    if (exact(PRODUCT_TEMPLATE_HEADERS)) return 'batch';
+    if (headers.includes('貨品編號') && headers.includes('存入總數')) return 'export';
+    // 舊批量範本（品名行頭、冇編號）都當批量檔，唔俾入匯入門口。
+    if (!headers.includes('貨品編號') && headers[0] === '品名') return 'batch';
+  } else {
+    if (exact(TX_TEMPLATE_HEADERS)) return 'batch';
+    if (headers.includes('交易ID')) return 'export';
+  }
+  return 'unknown';
+}
+
+// Paste 入批量表：如果第一行係認得嘅表頭（Ctrl+A 連表頭 copy），啱 tab 就跳過，
+// 匯出檔／另一 tab 表頭就警告兼唔貼，避免成表錯位。
+function classifyPasteHeader(row, tab) {
+  const headers = (row || []).map(h => String(h).trim().replace(/^\uFEFF/, ''));
+  while (headers.length && headers[headers.length - 1] === '') headers.pop();
+  const exact = expected => headers.length === expected.length
+    && expected.every((h, i) => headers[i] === h);
+  const sets = [
+    ['batch-products', PRODUCT_TEMPLATE_HEADERS],
+    ['batch-products', ['品名', '分類', '包裝／單位', '結存', '客戶留貨']],
+    ['batch-transactions', TX_TEMPLATE_HEADERS],
+    ['grid-transactions', ['貨品編號或品名', '數量', '備註']],
+    ['grid-transactions', ['貨品（編號或品名）', '數量', '備註']],
+    ['export-products', PRODUCT_CSV_HEADERS],
+    ['export-transactions', TX_CSV_HEADERS]
+  ];
+  const found = sets.find(([, expected]) => exact(expected));
+  if (found) {
+    const kind = found[0];
+    const matches = (tab === 'products' && kind === 'batch-products')
+      || (tab === 'transactions' && (kind === 'batch-transactions' || kind === 'grid-transactions'));
+    if (matches) return { action: 'skip', kind };
+    return {
+      action: 'warn', kind,
+      message: kind.startsWith('export')
+        ? '呢個係匯出／匯入檔嘅表頭，唔好 paste 入批量表。匯出檔請去備份／匯入頁；批量表只貼批量範本內容。'
+        : '表頭同而家個 tab 唔夾，冇貼入。請檢查係咪貼錯批量貨品／批量交易。'
+    };
+  }
+  const known = new Set(sets.flatMap(([, expected]) => expected));
+  const knownCount = headers.filter(h => known.has(h)).length;
+  if (knownCount >= 2 && known.has(headers[0])) {
+    return {
+      action: 'warn', kind: 'mismatched-header',
+      message: `第一行似表頭但同批量範本唔完全一樣，冇貼入。批量${tab === 'products' ? '貨品' : '交易'}表頭必須係：${(tab === 'products' ? PRODUCT_TEMPLATE_HEADERS : TX_TEMPLATE_HEADERS).join(',')}。`
+    };
+  }
+  return { action: 'none', kind: '' };
+}
+
+function validateCsvUpload(rows, kind, source) {
+  const headers = rows?.[0] || [];
+  const fileKind = classifyCsvHeaders(headers, kind);
+  const expected = kind === 'products' ? PRODUCT_TEMPLATE_HEADERS : TX_TEMPLATE_HEADERS;
+  if (source === 'batch') {
+    if (fileKind === 'export') {
+      return '呢份係匯出／匯入檔，請去備份／匯入頁。批量輸入只接受批量範本 CSV。';
+    }
+    if (fileKind !== 'batch') {
+      return `表頭唔啱，唔係批量範本。批量${kind === 'products' ? '貨品' : '交易'}範本表頭必須係：${expected.join(',')}。請下載範本填好再上載。`;
+    }
+    return '';
+  }
+  if (fileKind === 'batch') {
+    return '呢份係批量範本 CSV，請去批量輸入頁上載。備份／匯入頁只接受匯出檔改完放返入嚟。';
+  }
+  return '';
+}
+
+// 批量範本行轉返匯入計劃認得嘅欄名（期初結存→結存、期初留貨→客戶留貨）。
+function batchCsvRowsToImportRows(rows, kind) {
+  if (!rows.length) return rows;
+  if (kind === 'products') {
+    return [['品名', '分類', '包裝／單位', '結存', '客戶留貨'], ...rows.slice(1)];
+  }
+  return [rows[0], ...rows.slice(1)];
+}
 const TYPE_BY_LABEL = Object.fromEntries(Object.entries(TYPE_LABELS).map(([k, v]) => [v, k]));
 
 // RFC4180-ish parser：BOM、引號欄位、欄位內逗號／換行、CRLF 都處理。
@@ -1193,10 +1281,11 @@ function txSignature(tx) {
 
 // existingTx: 全部交易 [{id, productCode, type, date, docNo, party, qty, note, createdAt}]
 // productCodes: Set 或陣列（現有貨品編號）
-function planTransactionImport(rows, existingTx, productCodes) {
+function planTransactionImport(rows, existingTx, productCodes, options = {}) {
   const plan = { creates: [], updates: [], unchanged: 0, warnings: [], errors: [], affectedCodes: [] };
   if (!rows.length) { plan.errors.push('檔案係空嘅，冇任何行。'); return plan; }
-  const { index, missing } = csvHeaderIndex(rows[0], ['貨品編號', '日期', '類型', '數量']);
+  const codeHeader = options.codeHeader || '貨品編號';
+  const { index, missing } = csvHeaderIndex(rows[0], [codeHeader, '日期', '類型', '數量']);
   if (missing.length) {
     plan.errors.push(`檔案缺少欄位：${missing.join('、')}。請用「匯出交易 CSV」嘅檔案改，唔好刪欄。`);
     return plan;
@@ -1220,7 +1309,10 @@ function planTransactionImport(rows, existingTx, productCodes) {
 
   rows.slice(1).forEach((row, i) => {
     const line = i + 2;
-    const code = csvGet(row, index, '貨品編號').toUpperCase();
+    const rawProduct = csvGet(row, index, codeHeader);
+    const code = options.resolveProduct
+      ? (options.resolveProduct(rawProduct)?.code || '')
+      : rawProduct.toUpperCase();
     const id = csvGet(row, index, '交易ID');
     const date = csvGet(row, index, '日期').replaceAll('/', '-');
     const typeLabel = csvGet(row, index, '類型');
@@ -1233,7 +1325,9 @@ function planTransactionImport(rows, existingTx, productCodes) {
       note: csvGet(row, index, '備註')
     };
     const fail = msg => plan.errors.push(`第 ${line} 行${code ? `（${code}）` : ''}：${msg}`);
-    if (!codes.has(code)) return fail('貨品編號唔存在，請先匯入貨品或者檢查編號。');
+    if (!codes.has(code)) return fail(options.resolveProduct
+      ? `貨品「${rawProduct}」搵唔到或者有幾個符合，請填準確貨品編號或者完整品名。`
+      : '貨品編號唔存在，請先匯入貨品或者檢查編號。');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return fail(`日期唔啱格式（要用 YYYY-MM-DD）：「${date}」。`);
     if (!type) return fail(`類型唔正確：「${typeLabel}」（只可以係存入／提出／留貨／拎貨）。`);
     if (!Number.isFinite(qty) || qty <= 0) return fail('數量必須係大過 0 嘅數字。');
@@ -1265,6 +1359,7 @@ function planTransactionImport(rows, existingTx, productCodes) {
       return;
     }
     plan.creates.push({ ...candidate, line });
+    signatureCounts.set(sig, 1); // 檔案入面完全相同嘅行都唔重複入
     finalSet(code).push({ id: `import-new-${line}`, createdAt: new Date(), ...candidate });
   });
 
@@ -1630,7 +1725,8 @@ if (typeof module !== 'undefined' && module.exports) {
     chooseShard, validateUsername, usernameToEmail, photoEncodeSteps, scaledSize,
     PRINT_STATUS_LABELS, PRINT_SORT_LABELS, filterPrintItems, printCriteriaText, printTotals,
     isIosDevice, printPdfFilename, buildPdfFromJpegs,
-    PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, PRODUCT_TEMPLATE_HEADERS, TX_TEMPLATE_HEADERS, parseCsv, parseCsvNumber,
+    PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, PRODUCT_TEMPLATE_HEADERS, TX_TEMPLATE_HEADERS, BATCH_TEMPLATE_FILENAMES,
+    classifyCsvHeaders, classifyPasteHeader, validateCsvUpload, batchCsvRowsToImportRows, parseCsv, parseCsvNumber,
     planProductImport, planTransactionImport, txSignature,
     parseTsvPaste, nextProductCode, batchProductRowsToCsvRows,
     resolveBatchProduct, planBatchTransactions, productTemplateRows, transactionTemplateRows,
@@ -3365,35 +3461,62 @@ if (typeof document !== 'undefined') {
   /* ---------- CSV 匯入（管理員；匯出檔案改完放返入嚟） ---------- */
 
   let csvImportKind = ''; // 'products' | 'transactions'
+  let csvImportSource = 'backup'; // 'backup'（管理員）| 'batch'（管理員＋編輯員）
 
-  function pickCsvImport(kind) {
-    if (!isAdmin()) return;
+  function pickCsvImport(kind, source = 'backup') {
+    if (source === 'batch' ? !canEdit() : !isAdmin()) return;
     csvImportKind = kind;
+    csvImportSource = source;
     els.csvInput.value = '';
     els.csvInput.click();
   }
 
   async function handleCsvFile(file) {
-    if (!isAdmin() || !file) return;
+    const fromBatch = csvImportSource === 'batch';
+    if (!file || (fromBatch ? !canEdit() : !isAdmin())) return;
     try {
-      const text = await file.text();
+      if (!/\.csv$/i.test(file.name || '') && file.type && !/csv|text/.test(file.type)) {
+        alert('請揀 CSV 檔案（.csv）。範本可以喺批量輸入頁下載，填完再上載。');
+        return;
+      }
+      let text;
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+      } catch {
+        alert('檔案編碼唔啱，唔係 UTF-8，中文會變亂碼。請喺 Excel 另存為「CSV UTF-8」再上載。');
+        return;
+      }
       if ((text.match(/\uFFFD/g) || []).length > 5) {
-        alert('檔案編碼唔啱，中文變咗亂碼。請喺 Excel 另存為「CSV UTF-8」再匯入。');
+        alert('檔案編碼唔啱，中文變咗亂碼。請喺 Excel 另存為「CSV UTF-8」再上載。');
         return;
       }
       const rows = parseCsv(text);
+      if (!rows.length) {
+        alert('CSV 係空嘅，冇表頭同紀錄。請用批量輸入頁下載嘅範本填好再上載。');
+        return;
+      }
+      const wrongDoor = validateCsvUpload(rows, csvImportKind, csvImportSource);
+      if (wrongDoor) { alert(wrongDoor); return; }
+      const importRows = fromBatch ? batchCsvRowsToImportRows(rows, csvImportKind) : rows;
+      const label = fromBatch ? '批量上載' : '匯入';
       if (csvImportKind === 'products') {
-        const plan = planProductImport(rows, summaries, todayString());
-        openImportPreview('匯入貨品 CSV', plan, () => applyProductImport(plan),
+        const plan = planProductImport(importRows, summaries, todayString());
+        openImportPreview(fromBatch ? '上載批量貨品範本 CSV' : '匯入匯出檔（貨品）', plan,
+          () => applyProductImport(plan, { allowEditor: fromBatch, label }),
           { forceBackup: plan.warnings.length > 0 });
       } else {
         const plan = await withLoading('讀取現有交易中…', async () => {
           const snap = await db.collection('transactions').get();
           const existingTx = [];
           snap.forEach(doc => existingTx.push({ id: doc.id, ...doc.data() }));
-          return planTransactionImport(rows, existingTx, new Set(summaries.keys()));
+          return planTransactionImport(importRows, existingTx, new Set(summaries.keys()),
+            fromBatch ? {
+              codeHeader: '貨品編號或品名',
+              resolveProduct: raw => resolveBatchProduct(raw, [...summaries.values()])
+            } : {});
         });
-        openImportPreview('匯入交易 CSV', plan, () => applyTransactionImport(plan),
+        openImportPreview(fromBatch ? '上載批量交易範本 CSV' : '匯入匯出檔（交易）', plan,
+          () => applyTransactionImport(plan, { allowEditor: fromBatch }),
           { forceBackup: plan.updates.length > 0 });
       }
     } catch (error) {
@@ -3583,8 +3706,8 @@ if (typeof document !== 'undefined') {
       (adjusted ? `，其中 ${adjusted} 項結存／留貨已用盤點調整就返。` : '。');
   }
 
-  async function applyTransactionImport(plan) {
-    if (!isAdmin()) throw new Error('權限不足。');
+  async function applyTransactionImport(plan, options = {}) {
+    if (!isAdmin() && !(options.allowEditor && canEdit())) throw new Error('權限不足。');
     const ops = [];
     let seq = 0;
     for (const create of plan.creates) {
@@ -3796,14 +3919,15 @@ if (typeof document !== 'undefined') {
           <button type="button" class="batch-tab ${state.tab === 'transactions' ? 'active' : ''}" data-batch-action="tab" data-tab="transactions">批量交易（一張單）</button>
         </div>
         <div ${state.tab === 'products' ? '' : 'hidden'}>
-          <p class="form-hint">第一欄係品名，Excel copy 嘅行直接 paste 入第一格就對位（例：紙杯、紙杯、@500pcs、20、3）。貨品編號由系統自動派、獨一無二，唔可以填或者改，預覽會顯示派咗咩編號。批量表只開新貨；更新舊貨用貨品詳情頁，或者匯出 CSV 改完匯入（編號做身份對照）。貨品 CSV 範本同呢個表同一欄位，填完去備份頁匯入，結存／留貨留空當 0。</p>
+          <p class="form-hint">第一欄係品名，Excel copy 嘅行直接 paste 入第一格就對位（例：紙杯、紙杯、@500pcs、20、3）。貨品編號由系統自動派、獨一無二，唔可以填或者改，預覽會顯示派咗咩編號。批量表只開新貨；更新舊貨用貨品詳情頁，或者匯出 CSV 改完匯入（編號做身份對照）。批量貨品範本同呢個表同一欄位（品名第一、期初結存／期初留貨、冇編號欄），填完直接喺呢度「上載批量範本 CSV」就得，期初數留空當 0。匯出／匯入檔唔好喺呢度上載，要去備份／匯入頁。</p>
           <div class="batch-scroll"><table class="batch-table">
             <thead><tr><th>行</th><th>品名</th><th>分類</th><th>包裝／單位</th><th>期初結存</th><th>期初留貨</th><th></th></tr></thead>
             <tbody>${productRows}</tbody>
           </table></div>
           <div class="batch-actions">
             <button type="button" class="btn btn-ghost" data-batch-action="add-product">＋ 加一行</button>
-            <button type="button" class="btn btn-ghost" data-batch-action="template-products">⬇ 下載貨品 CSV 範本</button>
+            <button type="button" class="btn btn-ghost" data-batch-action="template-products">⬇ 下載批量貨品範本</button>
+            <button type="button" class="btn btn-ghost" data-batch-action="upload-products">⬆ 上載批量範本 CSV</button>
             <button type="button" class="btn btn-ghost" data-batch-action="clear-products">清除草稿</button>
             <button type="button" class="btn btn-primary" data-batch-action="preview-products">預覽並提交</button>
           </div>
@@ -3822,14 +3946,15 @@ if (typeof document !== 'undefined') {
                   `<option value="${value}" ${state.txHeader.type === value ? 'selected' : ''}>${label}</option>`).join('')}
               </select></div>
           </div>
-          <p class="form-hint">逐行揀貨品填數量，同一件貨可以分多行，預覽會聚合。撳 Enter 跳下一行。paste Excel 行格式：貨品編號／品名、數量、備註。</p>
+          <p class="form-hint">逐行揀貨品填數量，同一件貨可以分多行，預覽會聚合。撳 Enter 跳下一行。paste Excel 行格式：貨品編號／品名、數量、備註。亦可以下載批量交易範本填好直接喺呢度「上載批量範本 CSV」（第一欄填貨品編號或品名、冇交易ID、相同行唔會重複入）。有交易ID嘅匯出檔唔好喺呢度上載，要去備份／匯入頁。</p>
           <div class="batch-scroll"><table class="batch-table batch-tx-table">
             <thead><tr><th>行</th><th>貨品（編號或品名）</th><th>數量</th><th>備註</th><th></th></tr></thead>
             <tbody>${txRows}</tbody>
           </table></div>
           <div class="batch-actions">
             <button type="button" class="btn btn-ghost" data-batch-action="add-line">＋ 加一行</button>
-            <button type="button" class="btn btn-ghost" data-batch-action="template-transactions">⬇ 下載交易 CSV 範本</button>
+            <button type="button" class="btn btn-ghost" data-batch-action="template-transactions">⬇ 下載批量交易範本</button>
+            <button type="button" class="btn btn-ghost" data-batch-action="upload-transactions">⬆ 上載批量範本 CSV</button>
             <button type="button" class="btn btn-ghost" data-batch-action="clear-transactions">清除草稿</button>
             <button type="button" class="btn btn-primary" data-batch-action="preview-transactions">預覽並提交</button>
           </div>
@@ -4019,14 +4144,16 @@ if (typeof document !== 'undefined') {
       state.txLines = Array.from({ length: 5 }, blankBatchLine);
       state.txHeader = { date: todayString(), docNo: '', party: '', type: 'in' };
     } else if (action === 'template-products') {
-      downloadCsv('inventory-products-template.csv', productTemplateRows());
-      showToast('貨品 CSV 範本已下載，填完可以用備份頁匯入。');
+      downloadCsv(BATCH_TEMPLATE_FILENAMES.products, productTemplateRows());
+      showToast('批量貨品範本已下載，填完喺呢度上載批量範本 CSV 就得。');
       return;
     } else if (action === 'template-transactions') {
-      downloadCsv('inventory-transactions-template.csv', transactionTemplateRows());
-      showToast('交易 CSV 範本已下載，填完可以用備份頁匯入。');
+      downloadCsv(BATCH_TEMPLATE_FILENAMES.transactions, transactionTemplateRows());
+      showToast('批量交易範本已下載，填完喺呢度上載批量範本 CSV 就得。');
       return;
-    } else if (action === 'preview-products') { previewBatchProducts(); return; }
+    } else if (action === 'upload-products') { pickCsvImport('products', 'batch'); return; }
+    else if (action === 'upload-transactions') { pickCsvImport('transactions', 'batch'); return; }
+    else if (action === 'preview-products') { previewBatchProducts(); return; }
     else if (action === 'preview-transactions') { previewBatchTransactions(); return; }
     else return;
     saveBatchDraft();
@@ -4040,9 +4167,32 @@ if (typeof document !== 'undefined') {
     const text = (event.clipboardData || window.clipboardData)?.getData('text') || '';
     if (!text.includes('\t') && !text.includes('\n')) return; // 單格照常 paste
     event.preventDefault();
-    const rows = parseTsvPaste(text);
+    let rows = parseTsvPaste(text);
     if (!rows.length) return;
     const state = loadBatchState();
+    const headerCheck = classifyPasteHeader(rows[0], isProduct ? 'products' : 'transactions');
+    let skippedHeader = false;
+    if (headerCheck.action === 'warn') { alert(headerCheck.message); return; }
+    if (headerCheck.action === 'skip') {
+      skippedHeader = true;
+      rows = rows.slice(1);
+      if (!rows.length) { showToast('已跳過表頭，冇數據行貼入。'); return; }
+      if (headerCheck.kind === 'batch-transactions') {
+        // 成份批量交易範本 paste：日期／單號／供應商客戶／類型入表頭，貨品／數量／備註入行。
+        const headOf = row => row.slice(1, 5).map(v => String(v || '').trim()).join('\u0001');
+        if (rows.some(row => headOf(row) !== headOf(rows[0]))) {
+          alert('貼入嘅交易有唔同日期／單號／供應商客戶／類型，一張單表放唔晒。請用「上載批量範本 CSV」入。');
+          return;
+        }
+        const [date, docNo, party, typeLabel] = rows[0].slice(1, 5).map(v => String(v || '').trim());
+        state.txHeader = {
+          date: date.replaceAll('/', '-') || state.txHeader.date,
+          docNo, party,
+          type: TYPE_BY_LABEL[typeLabel] || (TYPE_LABELS[typeLabel] ? typeLabel : state.txHeader.type)
+        };
+        rows = rows.map(row => [row[0] || '', row[5] || '', row[6] || '']);
+      }
+    }
     const fields = isProduct
       ? ['name', 'category', 'unit', 'balance', 'reserved']
       : ['product', 'qty', 'note'];
@@ -4058,7 +4208,7 @@ if (typeof document !== 'undefined') {
     });
     saveBatchDraft();
     renderBatch();
-    showToast(`已貼上 ${rows.length} 行。`);
+    showToast(skippedHeader ? `已跳過表頭，貼上 ${rows.length} 行。` : `已貼上 ${rows.length} 行。`);
   });
   els.batchView.addEventListener('keydown', event => {
     if (event.key !== 'Enter') return;
