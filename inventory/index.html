@@ -952,7 +952,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.9';
+const APP_VERSION = 'v1.0.10';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -4279,11 +4279,12 @@ if (typeof document !== 'undefined') {
     const diff = current ? stocktake.qty - (current.balance || 0) : 0;
     els.stocktakeView.innerHTML = `
       <div class="stocktake-wrap">
-        <div class="stocktake-progress">
+        ${blind ? `<div class="stocktake-progress"><span>已登記 <b>${plan.counted + plan.countedDeleted}</b> 件</span></div>`
+          : `<div class="stocktake-progress">
           <span>已盤點 <b>${plan.counted}</b> / ${plan.total} 件</span>
           <span>未盤點 ${plan.uncounted.length} 件</span>
         </div>
-        <div class="stocktake-bar"><div style="width:${plan.total ? plan.counted / plan.total * 100 : 0}%"></div></div>
+        <div class="stocktake-bar"><div style="width:${plan.total ? plan.counted / plan.total * 100 : 0}%"></div></div>`}
         <div class="stocktake-camera">
           <video id="stocktakeVideo" playsinline muted></video>
           <canvas id="stocktakeCanvas" hidden></canvas>
@@ -4315,11 +4316,15 @@ if (typeof document !== 'undefined') {
         </div>
         <button type="button" class="stocktake-confirm" id="stocktakeConfirm">確認，掃下一件</button>`
         : '<p class="backup-note stocktake-empty">未揀貨：先掃 QR label，或者手打編號搜尋，認到貨先入實數。</p>'}
-        ${stocktake.lastId && stocktakePool().find(x => x.id === stocktake.lastId) ? (() => { const last = stocktakePool().find(x => x.id === stocktake.lastId); return `<p class="stocktake-recent">上一件：<b>${escapeHtml(last.code)} ${escapeHtml(last.name)}${last.active === false ? '（已刪除）' : ''} ✓ 實數 ${fmt(stocktake.counts[stocktake.lastId])}</b></p>`; })() : ''}
-        <article class="detail-card stocktake-summary">
+        ${!blind && stocktake.lastId && stocktakePool().find(x => x.id === stocktake.lastId) ? (() => { const last = stocktakePool().find(x => x.id === stocktake.lastId); return `<p class="stocktake-recent">上一件：<b>${escapeHtml(last.code)} ${escapeHtml(last.name)}${last.active === false ? '（已刪除）' : ''} ✓ 實數 ${fmt(stocktake.counts[stocktake.lastId])}</b></p>`; })() : ''}
+        ${blind ? `<article class="detail-card stocktake-summary">
+          <p>已登記 ${plan.counted + plan.countedDeleted} 件</p>
+          <div class="batch-actions">
+            <button type="button" class="btn btn-primary" id="stocktakeSubmit" ${plan.rows.length ? '' : 'disabled'}>提交盤點</button>
+          </div>
+        </article>` : `<article class="detail-card stocktake-summary">
           <h3>盤點結果</h3>
-          ${blind ? `<p>已盤點 ${plan.counted} 件，未盤點 ${plan.uncounted.length} 件。${plan.countedDeleted ? `另有已刪除貨 ${plan.countedDeleted} 件已登記實數。` : ''}</p>`
-            : plan.rows.length ? `<div class="table-wrap"><table><thead><tr><th>編號</th><th>品名</th><th>系統</th><th>實數</th><th>差異</th></tr></thead>
+          ${plan.rows.length ? `<div class="table-wrap"><table><thead><tr><th>編號</th><th>品名</th><th>系統</th><th>實數</th><th>差異</th></tr></thead>
               <tbody>${plan.rows.map(r => `<tr><td>${escapeHtml(r.item.code)}${r.deleted ? ' <span class="warn">已刪除</span>' : ''}</td><td>${escapeHtml(r.item.name)}</td>
                 <td>${fmt(r.system)}</td><td>${fmt(r.actual)}</td>
                 <td class="${r.error ? 'stocktake-error' : ''}">${r.delta > 0 ? '+' : ''}${fmt(r.delta)}${r.error ? ` ⚠ ${escapeHtml(r.error)}` : ''}</td></tr>`).join('')}</tbody></table></div>`
@@ -4330,15 +4335,15 @@ if (typeof document !== 'undefined') {
           <div class="batch-actions">
             <button type="button" class="btn btn-ghost" id="stocktakeClear">清除今次盤點</button>
             <button type="button" class="btn btn-ghost" id="stocktakeSaveDraft" ${plan.rows.length ? '' : 'disabled'}>儲存草稿</button>
-            <button type="button" class="btn btn-primary" id="stocktakeSubmit" ${plan.rows.length && (blind || !plan.errors.length) ? '' : 'disabled'}>提交盤點</button>
+            <button type="button" class="btn btn-primary" id="stocktakeSubmit" ${plan.rows.length && !plan.errors.length ? '' : 'disabled'}>提交盤點</button>
           </div>
-          ${plan.errors.length && !blind ? '<p class="form-error show">有項目留貨多過實數，要改返實數或者先處理留貨，先提交得。</p>' : ''}
+          ${plan.errors.length ? '<p class="form-error show">有項目留貨多過實數，要改返實數或者先處理留貨，先提交得。</p>' : ''}
           <p class="backup-note" id="stocktakeRecordStatus">${stocktake.recordId ? `草稿記錄：${escapeHtml(stocktake.recordId)}` : '未儲存草稿記錄'}</p>
         </article>
         <article class="detail-card stocktake-summary">
           <h3>${isAdmin() ? '盤點記錄' : '我嘅盤點記錄'}</h3>
           <div id="stocktakeRecords"><p class="backup-note">載入中…</p></div>
-        </article>
+        </article>`}
       </div>`;
     $('#stocktakeCameraBtn').addEventListener('click', () => startStocktakeCamera(blind));
     const manual = async () => {
@@ -4373,11 +4378,11 @@ if (typeof document !== 'undefined') {
         showToast(`${current.code} 已記錄實數 ${fmt(stocktake.counts[current.id])}，掃下一件。`);
       });
     }
-    $('#stocktakeNotes').addEventListener('change', event => {
+    $('#stocktakeNotes')?.addEventListener('change', event => {
       stocktake.notes = event.target.value.trim();
       saveStocktakeDraft();
     });
-    $('#stocktakeClear').addEventListener('click', async () => {
+    $('#stocktakeClear')?.addEventListener('click', async () => {
       if (!confirm('確定清除今次盤點草稿？未提交嘅實數會冇晒。')) return;
       const recordId = stocktake.recordId;
       stocktake = { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {}, deletedItems: {} };
@@ -4387,7 +4392,7 @@ if (typeof document !== 'undefined') {
       }
       renderStocktake(options);
     });
-    $('#stocktakeSaveDraft').addEventListener('click', async () => {
+    $('#stocktakeSaveDraft')?.addEventListener('click', async () => {
       try {
         await withLoading('儲存草稿中…', () => saveStocktakeRecord('draft'));
         renderStocktake(options);
@@ -4404,7 +4409,7 @@ if (typeof document !== 'undefined') {
         showToast('盤點已提交，等管理員核對。');
       } catch (error) { alert(friendlyError(error)); }
     });
-    loadStocktakeRecords(blind);
+    if (!blind) loadStocktakeRecords(blind);
   }
 
   // 掃到/打到已刪除貨：照登記實數，記錄標明已刪除，入帳時跳過唔復活。
