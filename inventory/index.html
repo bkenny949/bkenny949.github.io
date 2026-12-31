@@ -552,6 +552,91 @@ body.print-only .drawer-sep { display: none; }
   .batch-actions .btn-primary { margin-left: 0; flex: 1; }
 }
 
+/* ---- QR Label ---- */
+.label-tools { display:flex; gap:9px; flex-wrap:wrap; margin:14px 0; }
+.label-tools .search-box { flex:1 1 240px; }
+.label-tools select { border:1px solid var(--line); border-radius:12px; padding:10px; background:#fff; }
+.label-list { border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+.label-row { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:11px 14px; background:#fff; border-bottom:1px solid #F7E3CE; }
+.label-row:last-child { border-bottom:0; }
+.label-check { display:flex; gap:10px; align-items:center; min-width:0; }
+.label-check input { width:22px; height:22px; accent-color:var(--orange); }
+.label-check small { color:var(--muted); }
+.label-copies { display:flex; gap:7px; align-items:center; color:var(--muted); font-weight:700; }
+.label-copies input { width:72px; border:1px solid var(--line); border-radius:9px; padding:8px; }
+.label-page { width:210mm; height:297mm; background:#fff; margin:0 auto 14px; padding:8.5mm 7.5mm;
+  display:grid; grid-template-columns:repeat(3,65mm); grid-template-rows:repeat(8,35mm);
+  box-shadow:var(--shadow); page:qr-labels; }
+.qr-label { border:.35mm dashed #999; display:flex; align-items:center; padding:2.5mm 3mm; gap:3mm; overflow:hidden; background:#fff; color:#3A2A20; }
+.qr-label .qrwrap { width:28mm; height:28mm; flex:0 0 28mm; }
+.qr-svg { display:block; width:100%; height:100%; }
+.qr-label-info { flex:1; min-width:0; }
+.qr-label-code { font-size:15pt; font-weight:700; color:#C6531A; letter-spacing:.5px; line-height:1.1; }
+.qr-label-name { font-size:11.5pt; font-weight:600; line-height:1.25; margin-top:1mm;
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.qr-label-unit { font-size:9pt; color:#7A5C48; margin-top:.8mm; min-height:3.2mm; }
+.qr-label-brand { font-size:6.5pt; color:#177E63; letter-spacing:1.5px; margin-top:1.2mm; font-weight:700; }
+@page qr-labels { size:A4 portrait; margin:0; }
+@media print {
+  body.label-preview-active .topbar, body.label-preview-active .tile-strip,
+  body.label-preview-active .side-drawer, body.label-preview-active .drawer-backdrop,
+  body.label-preview-active .mode-banner, body.label-preview-active .footer,
+  body.label-preview-active .loading-overlay, body.label-preview-active .modal-backdrop,
+  body.label-preview-active .toast, body.label-preview-active #loginView,
+  .label-toolbar, body.label-preview-active .print-preview-hint { display:none !important; }
+  body.label-preview-active .page { width:auto; margin:0; padding:0; }
+  body.label-preview-active .print-preview-scroll { overflow:visible; padding:0; }
+  .label-page { margin:0; box-shadow:none; page-break-after:always; break-after:page; }
+  .label-page:last-child { page-break-after:auto; break-after:auto; }
+}
+
+/* ---- 盤點模式 ---- */
+.stocktake-wrap { max-width:640px; margin:0 auto; }
+.stocktake-progress { display:flex; justify-content:space-between; color:var(--muted); margin-bottom:6px; }
+.stocktake-progress b { color:var(--orange-deep); font-size:18px; }
+.stocktake-bar { height:10px; background:#F0C9A6; border-radius:5px; overflow:hidden; margin-bottom:14px; }
+.stocktake-bar div { height:100%; background:#177E63; transition:width .25s; }
+.stocktake-camera { height:272px; border-radius:18px; position:relative; overflow:hidden; background:#2b1d14; box-shadow:inset 0 0 60px rgba(0,0,0,.45); }
+.stocktake-camera video { width:100%; height:100%; object-fit:cover; display:block; }
+.stocktake-corner { position:absolute; width:34px; height:34px; border:4px solid #2ee6a8; pointer-events:none; }
+.stocktake-corner.tl { left:52px; top:30px; border-right:0; border-bottom:0; border-radius:10px 0 0 0; }
+.stocktake-corner.tr { right:52px; top:30px; border-left:0; border-bottom:0; border-radius:0 10px 0 0; }
+.stocktake-corner.bl { left:52px; bottom:44px; border-right:0; border-top:0; border-radius:0 0 0 10px; }
+.stocktake-corner.br { right:52px; bottom:44px; border-left:0; border-top:0; border-radius:0 0 10px 0; }
+.stocktake-scanline { position:absolute; left:60px; right:60px; top:48%; height:2px; background:#2ee6a8; box-shadow:0 0 12px #2ee6a8; opacity:.8; pointer-events:none; }
+.stocktake-camera-hint { position:absolute; left:0; right:0; bottom:8px; text-align:center; color:#FFF6EC; font-size:13px; text-shadow:0 1px 4px rgba(0,0,0,.8); margin:0; }
+.stocktake-tools { display:flex; gap:8px; margin:12px 0; flex-wrap:wrap; }
+.stocktake-tools input { flex:1 1 160px; border:1px solid var(--line); border-radius:12px; padding:11px; }
+.stocktake-item { background:var(--surface); border:1.5px solid var(--line); border-radius:16px; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.stocktake-code { color:var(--orange-deep); font-weight:800; letter-spacing:1px; }
+.stocktake-name { font-size:24px; font-weight:800; }
+.stocktake-unit { color:var(--muted); font-size:13px; }
+.stocktake-sys { text-align:right; display:grid; }
+.stocktake-sys span { color:var(--muted); font-size:13px; }
+.stocktake-sys strong { font-size:34px; color:#177E63; line-height:1.1; }
+.stocktake-sys em { font-style:normal; font-weight:700; font-size:13px; }
+.stocktake-sys em.ok { color:#177E63; } .stocktake-sys em.warn { color:#b45309; }
+.stocktake-qty-label { text-align:center; margin:20px 0 0; color:var(--muted); letter-spacing:3px; }
+.stocktake-qty-row { margin-top:8px; display:flex; align-items:stretch; justify-content:space-between; gap:14px; }
+.stocktake-qty-btn { width:108px; height:152px; flex:none; border-radius:24px; font-size:72px; font-weight:300; line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 0 rgba(58,42,32,.25); }
+.stocktake-qty-btn:active { transform:translateY(3px); box-shadow:0 1px 0 rgba(58,42,32,.25); }
+.stocktake-qty-btn.minus { background:#FDEBD9; color:#C6531A; border:2px solid #F0C9A6; }
+.stocktake-qty-btn.plus { background:#C6531A; color:#FFF6EC; border:0; }
+.stocktake-qty-num { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; background:var(--surface); border:2px solid var(--line); border-radius:24px; min-width:0; }
+.stocktake-qty-num input { width:100%; border:0; background:transparent; text-align:center; font-size:84px; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; color:var(--ink); outline:none; }
+.stocktake-qty-num span { color:var(--muted); font-size:15px; }
+.stocktake-confirm { margin-top:16px; width:100%; height:76px; border:0; border-radius:18px; background:#177E63; color:#fff; font-size:24px; font-weight:800; letter-spacing:4px; cursor:pointer; box-shadow:0 4px 0 #0F6B52; }
+.stocktake-recent { text-align:center; color:var(--muted); }
+.stocktake-recent b { color:#177E63; }
+.stocktake-summary { margin-top:18px; }
+.stocktake-error { color:#b91c1c; font-weight:700; }
+.stocktake-empty { text-align:center; padding:18px; }
+@media (max-width:640px) {
+  .stocktake-qty-btn { width:88px; height:132px; font-size:60px; }
+  .stocktake-qty-num input { font-size:64px; }
+  .stocktake-camera { height:240px; }
+}
+
 </style>
 </head>
 <body>
@@ -597,6 +682,8 @@ body.print-only .drawer-sep { display: none; }
         <span class="user-chip" id="userChip"></span>
         <button class="btn btn-ghost" id="usersBtn" type="button" hidden>用戶管理</button>
         <button class="btn btn-ghost" id="printBtn" type="button" hidden>列印清單</button>
+        <button class="btn btn-ghost" id="labelsBtn" type="button" hidden>列印 QR Label</button>
+        <button class="btn btn-ghost" id="stocktakeBtn" type="button" hidden>盤點</button>
         <button class="btn btn-ghost" id="exportTxBtn" type="button" hidden>匯出交易 CSV</button>
         <button class="btn btn-ghost" id="exportProductsBtn" type="button" hidden>匯出貨品 CSV</button>
         <button class="btn btn-ghost" id="batchBtn" type="button" hidden>批量輸入</button>
@@ -624,6 +711,8 @@ body.print-only .drawer-sep { display: none; }
         <button type="button" class="drawer-item" data-drawer="users" id="drawerUsersBtn" hidden><span aria-hidden="true">👥</span>用戶管理</button>
         <div class="drawer-sep" role="separator"></div>
         <button type="button" class="drawer-item" data-drawer="print" id="drawerPrintBtn" hidden><span aria-hidden="true">🖨</span>列印清單</button>
+        <button type="button" class="drawer-item" data-drawer="labels" id="drawerLabelsBtn" hidden><span aria-hidden="true">▦</span>列印 QR Label</button>
+        <button type="button" class="drawer-item" data-drawer="stocktake" id="drawerStocktakeBtn" hidden><span aria-hidden="true">◎</span>盤點</button>
         <button type="button" class="drawer-item" data-drawer="export-products" id="drawerExportProductsBtn" hidden><span aria-hidden="true">⬇</span>匯出貨品 CSV</button>
         <button type="button" class="drawer-item" data-drawer="export-tx" id="drawerExportTxBtn" hidden><span aria-hidden="true">⬇</span>匯出交易 CSV</button>
         <button type="button" class="drawer-item" data-drawer="batch" id="drawerBatchBtn" hidden><span aria-hidden="true">▤</span>批量輸入</button>
@@ -710,7 +799,7 @@ body.print-only .drawer-sep { display: none; }
 
           <div class="backup-block">
             <h3>🧹 移除示範資料</h3>
-            <p>只移除示範嗰 13 件貨品（C001–C013，編號同品名完全吻合先算），另外開嘅真貨項目唔會郁。移除前會列清單俾你核對，有非示範交易會警告，兼強制先下載備份。交易記錄會保留喺資料庫。</p>
+            <p>徹底清除示範嗰 13 件貨品（C001–C013，編號同品名完全吻合先算，連已刪除嘅殘留）：貨品文件、備註含「示範」嘅交易同相片一齊刪。另外開嘅真貨項目同真交易唔會郁。清除前會列清單俾你核對，有非示範交易會警告，兼強制先下載備份。</p>
             <button type="button" class="btn btn-ghost" id="removeDemoBtn">移除示範資料</button>
             <p class="backup-note" id="removeDemoStatus"></p>
           </div>
@@ -725,6 +814,19 @@ body.print-only .drawer-sep { display: none; }
           <p class="backup-note">⚠ 匯入同還原都會改數據，入之前預覽會列明新增／更新／錯誤，確認先真正寫入。Excel 改完 CSV 直接儲存就得（舊版 Excel 都得，系統會自動認編碼，唔使揀格式）。</p>
         </article>
       </section>
+
+
+      <section id="labelsView" hidden></section>
+      <section id="labelPreviewView" hidden>
+        <div class="print-preview-toolbar label-toolbar">
+          <button type="button" class="btn btn-ghost" id="labelPreviewBackBtn">← 返回揀貨</button>
+          <button type="button" class="btn btn-primary" id="labelPreviewPrintBtn">🖨 列印</button>
+          <button type="button" class="btn btn-primary" id="labelPreviewPdfBtn" hidden>⬇ 下載 PDF</button>
+        </div>
+        <p class="print-preview-hint" id="labelPreviewHint">A4 一頁 24 張，沿虛線剪開貼上貨。</p>
+        <div class="print-preview-scroll"><div id="labelPreviewPages"></div></div>
+      </section>
+      <section id="stocktakeView" hidden></section>
 
       <!-- 列印預覽頁：篩選完先喺度睇成張清單，撳「列印」先印（Safari 直接印唔穩定） -->
       <section id="printPreviewView" hidden>
@@ -747,6 +849,7 @@ body.print-only .drawer-sep { display: none; }
           <h2>列印清單</h2>
           <p class="print-only-user" id="printOnlyUser"></p>
           <button type="button" class="btn btn-primary print-only-btn" id="printOnlyPrintBtn">🖨 列印清單</button>
+          <button type="button" class="btn btn-ghost print-only-btn" id="printOnlyLabelsBtn">▦ 列印 QR Label</button>
           <button type="button" class="btn btn-ghost print-only-btn" id="printOnlyLogoutBtn">登出</button>
         </div>
       </section>
@@ -813,21 +916,23 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.2';
+const APP_VERSION = 'v1.0.3';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
 // 介面角色多一個「列印員」（printer），儲存時對應 viewer + printOnly。
-const UI_ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇', printer: '列印員' };
+const UI_ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇', printer: '列印員', counter: '盤點員' };
 
 function uiRoleOf(user) {
   if (!user) return 'viewer';
+  if (user.role === 'viewer' && user.stocktakeOnly === true) return 'counter';
   if (user.role === 'viewer' && user.printOnly === true) return 'printer';
   return ROLE_LABELS[user.role] ? user.role : 'viewer';
 }
 function roleFieldsForUiRole(uiRole) {
-  if (uiRole === 'printer') return { role: 'viewer', printOnly: true };
-  return { role: ROLE_LABELS[uiRole] ? uiRole : 'viewer', printOnly: false };
+  if (uiRole === 'printer') return { role: 'viewer', printOnly: true, stocktakeOnly: false };
+  if (uiRole === 'counter') return { role: 'viewer', printOnly: false, stocktakeOnly: true };
+  return { role: ROLE_LABELS[uiRole] ? uiRole : 'viewer', printOnly: false, stocktakeOnly: false };
 }
 function uiRoleLabel(user) {
   return UI_ROLE_LABELS[uiRoleOf(user)];
@@ -1964,7 +2069,7 @@ function findDemoProducts(products, transactions = []) {
   const list = products instanceof Map ? [...products.values()] : [...(products || [])];
   const found = [];
   for (const product of list) {
-    if (!product || product.active === false) continue;
+    if (!product) continue; // 已軟刪除嘅示範貨都認，俾管理員清埋殘留交易/相/文件
     const seed = seedByCode.get(normalizeProductCode(product.code));
     if (!seed || String(product.name || '').trim() !== seed.name) continue;
     const warnings = [];
@@ -1983,13 +2088,64 @@ function findDemoProducts(products, transactions = []) {
       if (expected.get(key) > 0) expected.set(key, expected.get(key) - 1);
       else nonDemoTx += 1;
     }
+    const demoTxIds = txs.filter(tx => String(tx.note || '').includes('示範')).map(tx => tx.id).filter(Boolean);
     const missingTx = [...expected.values()].reduce((a, b) => a + b, 0);
     if (nonDemoTx) warnings.push(`有 ${nonDemoTx} 筆非示範交易`);
     if (missingTx) warnings.push(`少咗 ${missingTx} 筆示範交易`);
-    found.push({ product, seed, warnings, txCount: txs.length, nonDemoTx });
+    found.push({ product, seed, warnings, txCount: txs.length, nonDemoTx, demoTxIds, demoTxCount: demoTxIds.length, inactive: product.active === false });
   }
   return found.sort((a, b) => a.seed.code.localeCompare(b.seed.code));
 }
+
+/* ---- QR Label + 盤點純邏輯 ---- */
+const LABELS_PER_PAGE = 24;
+function expandLabelSelection(items, selection) {
+  const byId = new Map((items || []).map(x => [x.id, x]));
+  const out = [];
+  for (const [id, copiesRaw] of Object.entries(selection || {})) {
+    const item = byId.get(id);
+    const copies = Math.max(0, Math.min(999, Math.floor(Number(copiesRaw) || 0)));
+    if (item && copies) for (let i = 0; i < copies; i++) out.push(item);
+  }
+  return out.sort((a,b)=>String(a.code).localeCompare(String(b.code)));
+}
+function labelPages(items, selection) {
+  const expanded = expandLabelSelection(items, selection);
+  const pages = [];
+  for (let i = 0; i < expanded.length; i += LABELS_PER_PAGE) pages.push(expanded.slice(i, i + LABELS_PER_PAGE));
+  return pages;
+}
+function resolveStocktakeInput(items, raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  return (items || []).find(x => x.id === text)
+    || (items || []).find(x => normalizeProductCode(x.code) === normalizeProductCode(text))
+    || null;
+}
+function mergeStocktakeCount(existing, qty, mode) {
+  const q = Math.max(0, Number(qty) || 0);
+  if (mode === 'add') return Math.max(0, (Number(existing) || 0) + q);
+  return q;
+}
+function stocktakePlan(items, counts) {
+  const rows = [], uncounted = [], errors = [];
+  for (const item of [...(items || [])].sort((a,b)=>String(a.code).localeCompare(String(b.code)))) {
+    if (!Object.prototype.hasOwnProperty.call(counts || {}, item.id)) { uncounted.push(item); continue; }
+    const actual = Number(counts[item.id]);
+    const system = Number(item.balance) || 0;
+    const reserved = Number(item.reserved) || 0;
+    const delta = actual - system;
+    const error = !Number.isFinite(actual) || actual < 0 ? '實數唔可以係負數'
+      : reserved > actual ? `留貨 ${reserved} 多過實數 ${actual}，可用數量會變負數` : '';
+    if (error) errors.push({ item, actual, system, reserved, delta, error });
+    rows.push({ item, actual, system, reserved, delta, error,
+      adjustment: delta === 0 ? null : { type: delta > 0 ? 'in' : 'out', qty: Math.abs(delta), note: '盤點調整（QR盤點）' } });
+  }
+  return { rows, uncounted, errors,
+    changed: rows.filter(r => r.delta !== 0),
+    counted: rows.length, total: (items || []).length };
+}
+
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
@@ -2011,7 +2167,8 @@ if (typeof module !== 'undefined' && module.exports) {
     parseTsvPaste, nextProductCode, batchProductRowsToCsvRows,
     resolveBatchProduct, planBatchTransactions, productTemplateRows, transactionTemplateRows,
     crc32, buildZip, parseZip, unzipEntry, backupZipFilename,
-    SEED_PRODUCTS, SEED_PHOTOS, makeSeedTransactions, findDemoProducts
+    SEED_PRODUCTS, SEED_PHOTOS, makeSeedTransactions, findDemoProducts,
+    LABELS_PER_PAGE, expandLabelSelection, labelPages, resolveStocktakeInput, mergeStocktakeCount, stocktakePlan
   };
 }
 
@@ -2032,7 +2189,7 @@ if (typeof document !== 'undefined') {
     drawerUser: $('#drawerUser'), drawerAddBtn: $('#drawerAddBtn'), drawerUsersBtn: $('#drawerUsersBtn'),
     drawerListBtn: $('#drawerListBtn'), brandSub: $('#brandSub'),
     printOnlyView: $('#printOnlyView'), printOnlyUser: $('#printOnlyUser'),
-    printOnlyPrintBtn: $('#printOnlyPrintBtn'), printOnlyLogoutBtn: $('#printOnlyLogoutBtn'),
+    printOnlyPrintBtn: $('#printOnlyPrintBtn'), printOnlyLabelsBtn: $('#printOnlyLabelsBtn'), printOnlyLogoutBtn: $('#printOnlyLogoutBtn'),
     exportTxBtn: $('#exportTxBtn'), exportProductsBtn: $('#exportProductsBtn'),
     drawerExportTxBtn: $('#drawerExportTxBtn'), drawerExportProductsBtn: $('#drawerExportProductsBtn'),
     importTxBtn: $('#importTxBtn'), importProductsBtn: $('#importProductsBtn'),
@@ -2042,6 +2199,12 @@ if (typeof document !== 'undefined') {
     backupView: $('#backupView'), backupDownloadBtn: $('#backupDownloadBtn'), resetBtn: $('#resetBtn'), resetStatus: $('#resetStatus'), removeDemoBtn: $('#removeDemoBtn'), removeDemoStatus: $('#removeDemoStatus'), legacyBanner: $('#legacyBanner'), legacyResetBtn: $('#legacyResetBtn'),
     csvInput: $('#csvInput'), zipInput: $('#zipInput'),
     printBtn: $('#printBtn'), drawerPrintBtn: $('#drawerPrintBtn'),
+    labelsBtn: $('#labelsBtn'), drawerLabelsBtn: $('#drawerLabelsBtn'),
+    stocktakeBtn: $('#stocktakeBtn'), drawerStocktakeBtn: $('#drawerStocktakeBtn'),
+    labelsView: $('#labelsView'), labelPreviewView: $('#labelPreviewView'),
+    labelPreviewPages: $('#labelPreviewPages'), labelPreviewBackBtn: $('#labelPreviewBackBtn'),
+    labelPreviewPrintBtn: $('#labelPreviewPrintBtn'), labelPreviewPdfBtn: $('#labelPreviewPdfBtn'),
+    labelPreviewHint: $('#labelPreviewHint'), stocktakeView: $('#stocktakeView'),
     printPreviewView: $('#printPreviewView'), printPreviewSheet: $('#printPreviewSheet'),
     printPreviewBackBtn: $('#printPreviewBackBtn'),
     printPreviewRefilterBtn: $('#printPreviewRefilterBtn'),
@@ -2080,6 +2243,10 @@ if (typeof document !== 'undefined') {
   let activeCategory = '全部';
   let detail = null; // { id, code, product, transactions, photoUrl, photoLoading }
   let printPreviewData = null; // { filters, rows, totals, printedAt, printer, roleLabel, totalCount }
+  let labelSelection = {}; // internalId -> copies
+  let labelPreviewData = null; // { pages }
+  let stocktake = loadStocktakeDraft();
+  let stocktakeStream = null, stocktakeScanTimer = null, stocktakeScanning = false;
   let photoTargetId = '';
   let toastTimer = null;
   let loadingCount = 0;
@@ -2090,6 +2257,8 @@ if (typeof document !== 'undefined') {
   const isAdmin = () => profile && profile.role === 'admin';
   const isPrintOnly = () => Boolean(profile) && uiRoleOf(profile) === 'printer';
   const canPrint = () => Boolean(isAdmin() || isPrintOnly());
+  const isCounter = () => Boolean(profile) && uiRoleOf(profile) === 'counter';
+  const canStocktake = () => Boolean(canEdit() || isCounter());
   const summaryByCode = code => [...summaries.values()]
     .find(s => normalizeProductCode(s.code) === normalizeProductCode(code)) || null;
   const isLegacyProduct = product => !validProductId(product?.id);
@@ -2158,7 +2327,7 @@ if (typeof document !== 'undefined') {
   const closeDrawer = () => setDrawer(false);
 
   function updateDrawerActive(view) {
-    const activeKey = view === 'users' ? 'users' : view === 'backup' ? 'backup' : view === 'batch' ? 'batch' : (view === 'print' || view === 'print-preview') ? 'print' : 'list';
+    const activeKey = ['users','backup','batch','print','labels','stocktake'].includes(view) ? view : (view === 'print-preview' ? 'print' : view === 'labels-preview' ? 'labels' : 'list');
     els.sideDrawer.querySelectorAll('.drawer-item[data-drawer]').forEach(item => {
       item.classList.toggle('active', item.dataset.drawer === activeKey);
     });
@@ -2221,7 +2390,9 @@ if (typeof document !== 'undefined') {
     profile = null;
     detail = null;
     printPreviewData = null;
-    document.body.classList.remove('print-preview-active');
+    labelPreviewData = null;
+    stopStocktakeCamera();
+    document.body.classList.remove('print-preview-active', 'label-preview-active');
     if (!user) {
       summaries.clear();
       showLogin();
@@ -2241,6 +2412,7 @@ if (typeof document !== 'undefined') {
         profile = {
           role: data.role || 'viewer',
           printOnly: data.printOnly === true,
+          stocktakeOnly: data.stocktakeOnly === true,
           username: data.username || '',
           email: data.email || user.email || ''
         };
@@ -2249,7 +2421,7 @@ if (typeof document !== 'undefined') {
         els.userChip.textContent = `${profile.username || profile.email} · ${uiRoleLabel(profile)}`;
         els.drawerUser.textContent = els.userChip.textContent;
         els.printOnlyUser.textContent = els.userChip.textContent;
-        els.brandSub.textContent = isPrintOnly() ? '列印清單' : 'Master 貨品清單';
+        els.brandSub.textContent = isPrintOnly() ? '列印清單' : isCounter() ? '盤點' : 'Master 貨品清單';
         els.usersBtn.hidden = !isAdmin();
         els.drawerUsersBtn.hidden = !isAdmin();
         els.exportTxBtn.hidden = !isAdmin();
@@ -2262,10 +2434,16 @@ if (typeof document !== 'undefined') {
         els.drawerBatchBtn.hidden = !canEdit();
         els.printBtn.hidden = !canPrint();
         els.drawerPrintBtn.hidden = !canPrint();
+        els.labelsBtn.hidden = !canPrint();
+        els.drawerLabelsBtn.hidden = !canPrint();
+        els.stocktakeBtn.hidden = !canStocktake();
+        els.drawerStocktakeBtn.hidden = !canStocktake();
+        els.drawerListBtn.hidden = isPrintOnly() || isCounter();
         els.addProductBtn.hidden = !canEdit();
         els.drawerAddBtn.hidden = !canEdit();
-        els.drawerListBtn.hidden = isPrintOnly();
+        els.drawerListBtn.hidden = isPrintOnly() || isCounter();
         document.body.classList.toggle('print-only', isPrintOnly());
+        document.body.classList.toggle('counter-only', isCounter());
         rememberParties([]);
         await loadSummaries();
         render();
@@ -2413,6 +2591,9 @@ if (typeof document !== 'undefined') {
     if (hash === '#/batch') return { view: 'batch' };
     if (hash === '#/print') return { view: 'print' };
     if (hash === '#/print-preview') return { view: 'print-preview' };
+    if (hash === '#/labels') return { view: 'labels' };
+    if (hash === '#/labels-preview') return { view: 'labels-preview' };
+    if (hash === '#/stocktake') return { view: 'stocktake' };
     return { view: 'list' };
   }
 
@@ -2420,16 +2601,22 @@ if (typeof document !== 'undefined') {
     if (!profile) return;
     const route = currentRoute();
     // 列印員只可以去列印頁同列印預覽頁；其他人唔使去列印頁（用篩選表就得）。
-    if (isPrintOnly() && route.view !== 'print' && route.view !== 'print-preview') { location.hash = '#/print'; return; }
+    if (isPrintOnly() && !['print','print-preview','labels','labels-preview'].includes(route.view)) { location.hash = '#/print'; return; }
     if (!isPrintOnly() && route.view === 'print') { location.hash = '#/'; return; }
+    if (isCounter() && route.view !== 'stocktake') { location.hash = '#/stocktake'; return; }
     // 預覽頁：管理員／列印員先入得，而且要有篩選完嘅數據
     // （refresh 或者直接打網址冇數據，就彈返去清單／列印頁重新篩選）。
     if (route.view === 'print-preview' && (!canPrint() || !printPreviewData)) {
       location.hash = isPrintOnly() ? '#/print' : '#/';
       return;
     }
+    if (route.view !== 'stocktake') stopStocktakeCamera();
+    if ((route.view === 'labels' || route.view === 'labels-preview') && !canPrint()) { location.hash = isPrintOnly() ? '#/print' : '#/'; return; }
+    if (route.view === 'labels-preview' && !labelPreviewData) { location.hash = '#/labels'; return; }
+    if (route.view === 'stocktake' && !canStocktake()) { location.hash = isPrintOnly() ? '#/print' : '#/'; return; }
     updateDrawerActive(route.view);
     document.body.classList.toggle('print-preview-active', route.view === 'print-preview');
+    document.body.classList.toggle('label-preview-active', route.view === 'labels-preview');
     els.listView.hidden = route.view !== 'list';
     els.detailView.hidden = route.view !== 'detail';
     els.usersView.hidden = route.view !== 'users';
@@ -2437,11 +2624,20 @@ if (typeof document !== 'undefined') {
     els.batchView.hidden = route.view !== 'batch';
     els.printOnlyView.hidden = route.view !== 'print';
     els.printPreviewView.hidden = route.view !== 'print-preview';
+    els.labelsView.hidden = route.view !== 'labels';
+    els.labelPreviewView.hidden = route.view !== 'labels-preview';
+    els.stocktakeView.hidden = route.view !== 'stocktake';
     if (route.view === 'print') {
       window.scrollTo({ top: 0 });
     } else if (route.view === 'print-preview') {
       renderPrintPreview();
       window.scrollTo({ top: 0 });
+    } else if (route.view === 'labels') {
+      renderLabels(); window.scrollTo({ top: 0 });
+    } else if (route.view === 'labels-preview') {
+      renderLabelPreview(); window.scrollTo({ top: 0 });
+    } else if (route.view === 'stocktake') {
+      renderStocktake({ blind: isCounter() }); window.scrollTo({ top: 0 });
     } else if (route.view === 'list') {
       renderList();
     } else if (route.view === 'users') {
@@ -3277,6 +3473,7 @@ if (typeof document !== 'undefined') {
               <option value="editor">可編輯</option>
               <option value="viewer">只睇</option>
               <option value="printer">列印員</option>
+              <option value="counter">盤點員</option>
               <option value="admin">管理員</option>
             </select>
           </div>
@@ -3815,6 +4012,630 @@ if (typeof document !== 'undefined') {
       btn.disabled = false;
       btn.textContent = '⬇ 下載 PDF';
     }
+  }
+
+  /* ---------- QR Label 列印（管理員／列印員） ---------- */
+  let qrLibPromise = null, jsQrPromise = null;
+  function loadScriptOnce(src, globalName) {
+    if (window[globalName]) return Promise.resolve(window[globalName]);
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = () => window[globalName] ? resolve(window[globalName]) : reject(new Error('載入失敗：' + src));
+      script.onerror = () => reject(new Error('載入失敗：' + src));
+      document.head.appendChild(script);
+    });
+  }
+  function loadQrLib() {
+    if (!qrLibPromise) qrLibPromise = loadScriptOnce('vendor/qr/qrcode.js', 'qrcode');
+    return qrLibPromise;
+  }
+  function loadJsQr() {
+    if (!jsQrPromise) jsQrPromise = loadScriptOnce('vendor/jsqr/jsQR.js', 'jsQR');
+    return jsQrPromise;
+  }
+  function makeQr(text) {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(String(text));
+    qr.make();
+    return qr;
+  }
+  function qrSvg(text) {
+    const qr = makeQr(text);
+    const n = qr.getModuleCount();
+    let d = '';
+    for (let r = 0; r < n; r++) {
+      let run = 0;
+      for (let c = 0; c <= n; c++) {
+        if (c < n && qr.isDark(r, c)) run++;
+        else if (run) { d += `M${c - run + 2} ${r + 2.5}h${run}`; run = 0; }
+      }
+    }
+    return `<svg class="qr-svg" viewBox="0 0 ${n + 4} ${n + 4}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR ${escapeHtml(text)}"><path fill="#fff" d="M0 0h${n + 4}v${n + 4}h-${n + 4}z"/><path stroke="#1a1a1a" stroke-width="1" d="${d}"/></svg>`;
+  }
+
+  function renderLabels() {
+    if (!canPrint()) return;
+    const categories = ['全部', ...new Set([...summaries.values()].map(s => s.category || '其他'))];
+    els.labelsView.innerHTML = `
+      <button type="button" class="btn btn-ghost back-btn" data-action="back">← 返回</button>
+      <article class="detail-card">
+        <h2>列印 QR Label</h2>
+        <p class="backup-intro">揀貨同每件印幾張，A4 一頁 24 張（65×35mm），沿虛線剪開貼上貨。QR 入面係貨品嘅系統 ID，改編號／品名都唔使重印。</p>
+        <div class="label-tools">
+          <label class="search-box"><span aria-hidden="true">⌕</span>
+            <input id="labelSearch" type="search" placeholder="搜尋編號、品名、分類…" autocomplete="off"></label>
+          <select id="labelCategory" aria-label="分類">
+            ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
+          </select>
+          <button type="button" class="btn btn-ghost" id="labelSelectAll">全選顯示中</button>
+          <button type="button" class="btn btn-ghost" id="labelClear">清除</button>
+        </div>
+        <div id="labelList" class="label-list"></div>
+        <div class="batch-actions">
+          <span id="labelCount" class="print-count"></span>
+          <button type="button" class="btn btn-primary" id="labelPreviewBtn">預覽 Label</button>
+        </div>
+      </article>`;
+    const listEl = $('#labelList');
+    const draw = () => {
+      const q = $('#labelSearch').value.trim().toLowerCase();
+      const cat = $('#labelCategory').value;
+      const rows = [...summaries.values()]
+        .filter(s => (cat === '全部' || (s.category || '其他') === cat)
+          && (!q || `${s.code} ${s.name} ${s.category || ''} ${s.unit || ''}`.toLowerCase().includes(q)))
+        .sort((a, b) => String(a.code).localeCompare(String(b.code)));
+      listEl.innerHTML = rows.length ? rows.map(s => `
+        <div class="label-row" data-id="${escapeHtml(s.id)}">
+          <label class="label-check"><input type="checkbox" data-label-check="${escapeHtml(s.id)}" ${labelSelection[s.id] ? 'checked' : ''}>
+            <span><strong>${escapeHtml(s.code)}</strong> ${escapeHtml(s.name)} <small>${escapeHtml(s.unit || '')}</small></span></label>
+          <label class="label-copies">張數 <input type="number" min="1" max="999" step="1"
+            data-label-copies="${escapeHtml(s.id)}" value="${labelSelection[s.id] || 1}" ${labelSelection[s.id] ? '' : 'disabled'}></label>
+        </div>`).join('') : '<p class="backup-note">搵唔到貨品。</p>';
+      listEl.querySelectorAll('[data-label-check]').forEach(box => box.addEventListener('change', () => {
+        const id = box.dataset.labelCheck;
+        const input = listEl.querySelector(`[data-label-copies="${CSS.escape(id)}"]`);
+        if (box.checked) labelSelection[id] = Math.max(1, Number(input.value) || 1);
+        else delete labelSelection[id];
+        input.disabled = !box.checked;
+        updateLabelCount();
+      }));
+      listEl.querySelectorAll('[data-label-copies]').forEach(input => input.addEventListener('input', () => {
+        const id = input.dataset.labelCopies;
+        if (labelSelection[id]) labelSelection[id] = Math.max(1, Math.min(999, Math.floor(Number(input.value) || 1)));
+        updateLabelCount();
+      }));
+      updateLabelCount();
+      return rows;
+    };
+    const updateLabelCount = () => {
+      const total = expandLabelSelection([...summaries.values()], labelSelection).length;
+      $('#labelCount').textContent = `已揀 ${Object.keys(labelSelection).length} 件貨，共 ${total} 張 label（${Math.ceil(total / LABELS_PER_PAGE) || 0} 頁 A4）`;
+      $('#labelPreviewBtn').disabled = total === 0;
+    };
+    $('#labelSearch').addEventListener('input', draw);
+    $('#labelCategory').addEventListener('change', draw);
+    $('#labelSelectAll').addEventListener('click', () => {
+      for (const s of draw()) if (!labelSelection[s.id]) labelSelection[s.id] = 1;
+      draw();
+    });
+    $('#labelClear').addEventListener('click', () => { labelSelection = {}; draw(); });
+    $('#labelPreviewBtn').addEventListener('click', async () => {
+      try {
+        await withLoading('生成 QR 中…', loadQrLib);
+        labelPreviewData = { pages: labelPages([...summaries.values()], labelSelection) };
+        location.hash = '#/labels-preview';
+      } catch (error) { alert(friendlyError(error)); }
+    });
+    draw();
+  }
+
+  function labelHtml(item) {
+    return `<div class="qr-label" data-label-id="${escapeHtml(item.id)}">
+      <div class="qrwrap">${qrSvg(item.id)}</div>
+      <div class="qr-label-info">
+        <div class="qr-label-code">${escapeHtml(item.code)}</div>
+        <div class="qr-label-name">${escapeHtml(item.name)}</div>
+        <div class="qr-label-unit">${escapeHtml(item.unit || '')}</div>
+        <div class="qr-label-brand">CAFE MCM</div>
+      </div>
+    </div>`;
+  }
+  function renderLabelPreview() {
+    if (!labelPreviewData) return;
+    els.labelPreviewPages.innerHTML = labelPreviewData.pages.map(page =>
+      `<div class="label-page">${page.map(labelHtml).join('')}</div>`).join('');
+  }
+
+  async function renderLabelPdf(data) {
+    await loadQrLib();
+    const W = 1240, H = 1754; // A4 @150dpi
+    const labelW = 65 / 210 * W, labelH = 35 / 297 * H;
+    const marginX = 7.5 / 210 * W, marginY = 8.5 / 297 * H;
+    const out = [];
+    for (const page of data.pages) {
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      ctx.textBaseline = 'middle';
+      page.forEach((item, i) => {
+        const x = marginX + (i % 3) * labelW, y = marginY + Math.floor(i / 3) * labelH;
+        ctx.strokeStyle = '#999'; ctx.lineWidth = 1.5; ctx.setLineDash([7, 6]);
+        ctx.strokeRect(x, y, labelW, labelH); ctx.setLineDash([]);
+        const qr = makeQr(item.id), n = qr.getModuleCount();
+        const qrSize = 28 / 210 * W, cell = qrSize / (n + 4);
+        const qx = x + 14, qy = y + (labelH - qrSize) / 2;
+        ctx.fillStyle = '#fff'; ctx.fillRect(qx, qy, qrSize, qrSize);
+        ctx.fillStyle = '#1a1a1a';
+        for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+          if (qr.isDark(r, c)) ctx.fillRect(qx + (c + 2) * cell, qy + (r + 2) * cell, Math.ceil(cell), Math.ceil(cell));
+        }
+        const tx = qx + qrSize + 16, tw = x + labelW - tx - 12;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#C6531A'; ctx.font = `700 34px ${PDF_FONT}`;
+        ctx.fillText(item.code, tx, y + 38, tw);
+        ctx.fillStyle = '#3A2A20'; ctx.font = `600 25px ${PDF_FONT}`;
+        wrapCanvasText(ctx, item.name, tw, 3).forEach((line, li) => ctx.fillText(line, tx, y + 76 + li * 31));
+        ctx.fillStyle = '#7A5C48'; ctx.font = `20px ${PDF_FONT}`;
+        if (item.unit) ctx.fillText(item.unit, tx, y + labelH - 42, tw);
+        ctx.fillStyle = '#177E63'; ctx.font = `700 15px ${PDF_FONT}`;
+        ctx.fillText('CAFE MCM', tx, y + labelH - 18, tw);
+      });
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+      if (!blob) throw new Error('PDF 生成失敗');
+      out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: W, height: H });
+    }
+    return new Blob([buildPdfFromJpegs(out)], { type: 'application/pdf' });
+  }
+  async function downloadLabelPdf() {
+    if (!canPrint() || !labelPreviewData) return;
+    const btn = els.labelPreviewPdfBtn;
+    btn.disabled = true; btn.textContent = '生成中…';
+    try {
+      const blob = await renderLabelPdf(labelPreviewData);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `qr-labels-${todayString()}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      showToast('PDF 已生成，可以儲存或者分享出去列印。');
+    } catch (error) { alert(`PDF 生成失敗：${error.message || error}`); }
+    finally { btn.disabled = false; btn.textContent = '⬇ 下載 PDF'; }
+  }
+
+  /* ---------- 盤點模式（管理員／可編輯；blind 參數預留俾盤點員） ---------- */
+  function loadStocktakeDraft() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('inventory.stocktake.v1') || 'null');
+      if (raw && typeof raw === 'object') {
+        return { counts: raw.counts || {}, currentId: raw.currentId || '',
+          qty: Number(raw.qty) || 0, lastId: raw.lastId || '',
+          recordId: raw.recordId || '', notes: raw.notes || '', countedAt: raw.countedAt || {} };
+      }
+    } catch { /* ignore */ }
+    return { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {} };
+  }
+  function saveStocktakeDraft() {
+    try { localStorage.setItem('inventory.stocktake.v1', JSON.stringify(stocktake)); } catch { /* ignore */ }
+  }
+  function stopStocktakeCamera() {
+    stocktakeScanning = false;
+    if (stocktakeScanTimer) { clearTimeout(stocktakeScanTimer); stocktakeScanTimer = null; }
+    if (stocktakeStream) {
+      stocktakeStream.getTracks().forEach(t => t.stop());
+      stocktakeStream = null;
+    }
+    const video = document.querySelector('#stocktakeVideo');
+    if (video) video.srcObject = null;
+  }
+  function stocktakeCurrent() { return summaries.get(stocktake.currentId) || null; }
+
+  function renderStocktake(options = {}) {
+    const blind = options.blind === true; // 盤點員盲數：唔顯示系統結存／差異（權限待定）
+    const plan = stocktakePlan([...summaries.values()], stocktake.counts);
+    const current = stocktakeCurrent();
+    const diff = current ? stocktake.qty - (current.balance || 0) : 0;
+    els.stocktakeView.innerHTML = `
+      <div class="stocktake-wrap">
+        <div class="stocktake-progress">
+          <span>已盤點 <b>${plan.counted}</b> / ${plan.total} 件</span>
+          <span>未盤點 ${plan.uncounted.length} 件</span>
+        </div>
+        <div class="stocktake-bar"><div style="width:${plan.total ? plan.counted / plan.total * 100 : 0}%"></div></div>
+        <div class="stocktake-camera">
+          <video id="stocktakeVideo" playsinline muted></video>
+          <canvas id="stocktakeCanvas" hidden></canvas>
+          <div class="stocktake-corner tl"></div><div class="stocktake-corner tr"></div>
+          <div class="stocktake-corner bl"></div><div class="stocktake-corner br"></div>
+          <div class="stocktake-scanline"></div>
+          <p class="stocktake-camera-hint" id="stocktakeCameraHint">撳「開相機」掃 QR label，或者手打編號</p>
+        </div>
+        <div class="stocktake-tools">
+          <button type="button" class="btn btn-primary" id="stocktakeCameraBtn">📷 開相機</button>
+          <input id="stocktakeManual" placeholder="手打編號或系統ID" autocomplete="off" autocapitalize="characters">
+          <button type="button" class="btn btn-ghost" id="stocktakeManualBtn">認貨</button>
+        </div>
+        ${current ? `
+        <div class="stocktake-item">
+          <div><div class="stocktake-code">${escapeHtml(current.code)}</div>
+            <div class="stocktake-name">${escapeHtml(current.name)}</div>
+            <div class="stocktake-unit">${escapeHtml(current.unit || '')}</div></div>
+          ${blind ? '' : `<div class="stocktake-sys"><span>系統結存</span><strong>${fmt(current.balance)}</strong>
+            <em class="${diff === 0 ? 'ok' : 'warn'}">${diff === 0 ? '與系統相符 ✓' : `差異 ${diff > 0 ? '+' : '−'}${fmt(Math.abs(diff))}`}</em>
+            ${(current.reserved || 0) > stocktake.qty ? `<em class="warn">⚠ 留貨 ${fmt(current.reserved)} 多過實數</em>` : ''}</div>`}
+        </div>
+        <p class="stocktake-qty-label">實數</p>
+        <div class="stocktake-qty-row">
+          <button type="button" class="stocktake-qty-btn minus" id="stocktakeMinus" aria-label="減一">−</button>
+          <div class="stocktake-qty-num"><input id="stocktakeQty" type="number" min="0" step="any" value="${stocktake.qty}">
+            <span>${escapeHtml(current.unit || '件')}</span></div>
+          <button type="button" class="stocktake-qty-btn plus" id="stocktakePlus" aria-label="加一">＋</button>
+        </div>
+        <button type="button" class="stocktake-confirm" id="stocktakeConfirm">確認，掃下一件</button>`
+        : '<p class="backup-note stocktake-empty">掃 QR 或者手打編號，認到貨之後喺度入實數。</p>'}
+        ${stocktake.lastId && summaries.get(stocktake.lastId) ? `<p class="stocktake-recent">上一件：<b>${escapeHtml(summaries.get(stocktake.lastId).code)} ${escapeHtml(summaries.get(stocktake.lastId).name)} ✓ 實數 ${fmt(stocktake.counts[stocktake.lastId])}</b></p>` : ''}
+        <article class="detail-card stocktake-summary">
+          <h3>盤點結果</h3>
+          ${blind ? `<p>已盤點 ${plan.counted} 件，未盤點 ${plan.uncounted.length} 件。</p>`
+            : plan.rows.length ? `<div class="table-wrap"><table><thead><tr><th>編號</th><th>品名</th><th>系統</th><th>實數</th><th>差異</th></tr></thead>
+              <tbody>${plan.rows.map(r => `<tr><td>${escapeHtml(r.item.code)}</td><td>${escapeHtml(r.item.name)}</td>
+                <td>${fmt(r.system)}</td><td>${fmt(r.actual)}</td>
+                <td class="${r.error ? 'stocktake-error' : ''}">${r.delta > 0 ? '+' : ''}${fmt(r.delta)}${r.error ? ` ⚠ ${escapeHtml(r.error)}` : ''}</td></tr>`).join('')}</tbody></table></div>`
+            : '<p>未盤點任何貨品。</p>'}
+          ${plan.uncounted.length ? `<p class="backup-note">未盤點：${plan.uncounted.map(s => escapeHtml(s.code)).join('、')}（唔會自動當零）</p>` : ''}
+          <div class="field full"><label for="stocktakeNotes">備註</label>
+            <textarea id="stocktakeNotes" rows="2" maxlength="300" placeholder="可留空">${escapeHtml(stocktake.notes || '')}</textarea></div>
+          <div class="batch-actions">
+            <button type="button" class="btn btn-ghost" id="stocktakeClear">清除今次盤點</button>
+            <button type="button" class="btn btn-ghost" id="stocktakeSaveDraft" ${plan.counted ? '' : 'disabled'}>儲存草稿</button>
+            <button type="button" class="btn btn-primary" id="stocktakeSubmit" ${plan.counted && (blind || !plan.errors.length) ? '' : 'disabled'}>提交盤點</button>
+          </div>
+          ${plan.errors.length && !blind ? '<p class="form-error show">有項目留貨多過實數，要改返實數或者先處理留貨，先提交得。</p>' : ''}
+          <p class="backup-note" id="stocktakeRecordStatus">${stocktake.recordId ? `草稿記錄：${escapeHtml(stocktake.recordId)}` : '未儲存草稿記錄'}</p>
+        </article>
+        <article class="detail-card stocktake-summary">
+          <h3>${isAdmin() ? '盤點記錄' : '我嘅盤點記錄'}</h3>
+          <div id="stocktakeRecords"><p class="backup-note">載入中…</p></div>
+        </article>
+      </div>`;
+    $('#stocktakeCameraBtn').addEventListener('click', () => startStocktakeCamera(blind));
+    const manual = () => {
+      const item = resolveStocktakeInput([...summaries.values()], $('#stocktakeManual').value);
+      if (!item) { alert('認唔到呢件貨，請檢查編號。'); return; }
+      selectStocktakeItem(item, blind);
+    };
+    $('#stocktakeManualBtn').addEventListener('click', manual);
+    $('#stocktakeManual').addEventListener('keydown', e => { if (e.key === 'Enter') manual(); });
+    if (current) {
+      const qtyInput = $('#stocktakeQty');
+      const setQty = value => {
+        stocktake.qty = Math.max(0, Number(value) || 0);
+        saveStocktakeDraft();
+        renderStocktake(options);
+      };
+      $('#stocktakeMinus').addEventListener('click', () => setQty(stocktake.qty - 1));
+      $('#stocktakePlus').addEventListener('click', () => setQty(stocktake.qty + 1));
+      qtyInput.addEventListener('change', () => setQty(qtyInput.value));
+      $('#stocktakeConfirm').addEventListener('click', async () => {
+        stocktake.counts[current.id] = Math.max(0, Number(qtyInput.value) || 0);
+        stocktake.countedAt = stocktake.countedAt || {};
+        stocktake.countedAt[current.id] = new Date().toISOString();
+        stocktake.lastId = current.id;
+        stocktake.currentId = ''; stocktake.qty = 0;
+        saveStocktakeDraft();
+        try { await saveStocktakeRecord('draft'); } catch (error) { console.error(error); }
+        renderStocktake(options);
+        showToast(`${current.code} 已記錄實數 ${fmt(stocktake.counts[current.id])}，掃下一件。`);
+      });
+    }
+    $('#stocktakeNotes').addEventListener('change', event => {
+      stocktake.notes = event.target.value.trim();
+      saveStocktakeDraft();
+    });
+    $('#stocktakeClear').addEventListener('click', async () => {
+      if (!confirm('確定清除今次盤點草稿？未提交嘅實數會冇晒。')) return;
+      const recordId = stocktake.recordId;
+      stocktake = { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {} };
+      saveStocktakeDraft();
+      if (recordId) {
+        try { await db.collection('stocktakes').doc(recordId).delete(); } catch (error) { console.error(error); }
+      }
+      renderStocktake(options);
+    });
+    $('#stocktakeSaveDraft').addEventListener('click', async () => {
+      try {
+        await withLoading('儲存草稿中…', () => saveStocktakeRecord('draft'));
+        renderStocktake(options);
+        showToast('盤點草稿已儲存。');
+      } catch (error) { alert(friendlyError(error)); }
+    });
+    $('#stocktakeSubmit').addEventListener('click', async () => {
+      if (!confirm('確定提交今次盤點？提交後唔可以再改，要管理員核對入帳或者拒絕。')) return;
+      try {
+        await withLoading('提交盤點中…', () => saveStocktakeRecord('submitted'));
+        stocktake = { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {} };
+        saveStocktakeDraft();
+        renderStocktake(options);
+        showToast('盤點已提交，等管理員核對。');
+      } catch (error) { alert(friendlyError(error)); }
+    });
+    loadStocktakeRecords(blind);
+  }
+
+  function selectStocktakeItem(item, blind = false) {
+    const existing = stocktake.counts[item.id];
+    if (existing !== undefined && stocktake.currentId !== item.id) {
+      openModal('呢件已經盤點過', `
+        <p><strong>${escapeHtml(item.code)} ${escapeHtml(item.name)}</strong> 已記錄實數 ${fmt(existing)}。</p>
+        <p>今次掃到係想改返個數，定係加埋上去？</p>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" id="stocktakeDupAdd">加埋上去</button>
+          <button type="button" class="btn btn-primary" id="stocktakeDupOverwrite">改數（覆寫）</button>
+        </div>`);
+      $('#stocktakeDupOverwrite').addEventListener('click', () => {
+        closeModal();
+        stocktake.currentId = item.id; stocktake.qty = existing;
+        saveStocktakeDraft(); renderStocktake({ blind });
+      });
+      $('#stocktakeDupAdd').addEventListener('click', () => {
+        closeModal();
+        stocktake.currentId = item.id;
+        stocktake.qty = mergeStocktakeCount(existing, 0, 'add');
+        saveStocktakeDraft(); renderStocktake({ blind });
+        showToast('實數由已記錄數量開始加。');
+      });
+      return;
+    }
+    stocktake.currentId = item.id;
+    stocktake.qty = existing !== undefined ? existing : (blind ? 0 : (item.balance || 0));
+    saveStocktakeDraft();
+    renderStocktake({ blind });
+  }
+
+  async function startStocktakeCamera(blind = false) {
+    const hint = $('#stocktakeCameraHint');
+    const video = $('#stocktakeVideo');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      hint.textContent = '呢部機／瀏覽器開唔到相機，請手打編號。';
+      return;
+    }
+    try {
+      stopStocktakeCamera();
+      stocktakeStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } }, audio: false
+      });
+      video.srcObject = stocktakeStream;
+      await video.play();
+      hint.textContent = '將 QR label 對準框內';
+      stocktakeScanning = true;
+      const detector = 'BarcodeDetector' in window
+        ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+      if (!detector) await loadJsQr();
+      const canvas = $('#stocktakeCanvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const tick = async () => {
+        if (!stocktakeScanning) return;
+        try {
+          let raw = '';
+          if (detector) {
+            const codes = await detector.detect(video);
+            raw = codes && codes[0] && codes[0].rawValue || '';
+          } else if (video.videoWidth) {
+            canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0);
+            const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const found = window.jsQR(img.data, img.width, img.height);
+            raw = found && found.data || '';
+          }
+          if (raw) {
+            const item = resolveStocktakeInput([...summaries.values()], raw);
+            if (item) {
+              stopStocktakeCamera();
+              selectStocktakeItem(item, blind);
+              return;
+            }
+            hint.textContent = '掃到 QR，但認唔到係邊件貨。';
+          }
+        } catch (error) { console.error(error); }
+        stocktakeScanTimer = setTimeout(tick, 180);
+      };
+      tick();
+    } catch (error) {
+      console.error(error);
+      hint.textContent = '開唔到相機（可能未俾權限），請手打編號。';
+    }
+  }
+
+  const STOCKTAKE_STATUS_LABELS = { draft: '草稿', submitted: '已提交', applied: '已入帳', rejected: '已拒絕' };
+  let stocktakeRecordsCache = new Map();
+  function stocktakeItemsSnapshot(includeSystem) {
+    return Object.entries(stocktake.counts).map(([id, actualQty]) => {
+      const item = summaries.get(id) || {};
+      return {
+        productId: id, code: item.code || '', name: item.name || '', unit: item.unit || '',
+        actualQty: Number(actualQty) || 0,
+        ...(includeSystem ? { systemQtyAtSubmit: Number(item.balance) || 0 } : {}),
+        countedAt: (stocktake.countedAt || {})[id] || new Date().toISOString()
+      };
+    }).sort((a, b) => String(a.code).localeCompare(String(b.code)));
+  }
+  async function saveStocktakeRecord(status) {
+    if (!canStocktake()) throw new Error('你嘅角色唔可以盤點。');
+    if (!Object.keys(stocktake.counts).length) throw new Error('未盤點任何貨品。');
+    const items = stocktakeItemsSnapshot(status === 'submitted');
+    if (!stocktake.recordId) {
+      const ref = db.collection('stocktakes').doc();
+      stocktake.recordId = ref.id;
+      await ref.set({
+        counterUid: currentUser.uid,
+        counterUsername: profile.username || profile.email || '',
+        status, items, notes: stocktake.notes || '',
+        startedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        submittedAt: status === 'submitted' ? serverTimestamp() : null,
+        appliedBy: '', appliedAt: null, rejectedBy: '', rejectedAt: null, rejectReason: ''
+      });
+    } else {
+      await db.collection('stocktakes').doc(stocktake.recordId).update({
+        status, items, notes: stocktake.notes || '',
+        updatedAt: serverTimestamp(),
+        ...(status === 'submitted' ? { submittedAt: serverTimestamp() } : {})
+      });
+    }
+    saveStocktakeDraft();
+    return stocktake.recordId;
+  }
+  function stocktakeTimeText(value) {
+    if (!value) return '—';
+    const date = typeof value.toDate === 'function' ? value.toDate() : new Date(value);
+    return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-Hant-HK');
+  }
+  async function loadStocktakeRecords(blind = false) {
+    const el = $('#stocktakeRecords');
+    if (!el) return;
+    try {
+      const snap = isAdmin()
+        ? await db.collection('stocktakes').get()
+        : await db.collection('stocktakes').where('counterUid', '==', currentUser.uid).get();
+      const records = [];
+      snap.forEach(doc => records.push({ id: doc.id, ...doc.data() }));
+      records.sort((a, b) => String(b.submittedAt || b.startedAt || '').localeCompare(String(a.submittedAt || a.startedAt || '')));
+      stocktakeRecordsCache = new Map(records.map(r => [r.id, r]));
+      if (!document.body.contains(el)) return;
+      el.innerHTML = records.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>狀態</th><th>盤點員</th><th>件數</th><th>提交／開始</th><th></th></tr></thead>
+        <tbody>${records.map(r => `<tr><td>${escapeHtml(STOCKTAKE_STATUS_LABELS[r.status] || r.status)}</td>
+          <td>${escapeHtml(r.counterUsername || '')}</td><td>${(r.items || []).length}</td>
+          <td>${escapeHtml(stocktakeTimeText(r.submittedAt || r.startedAt))}</td>
+          <td><button type="button" class="small-btn" data-stocktake-record="${escapeHtml(r.id)}">查看</button></td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="backup-note">未有盤點記錄。</p>';
+      el.querySelectorAll('[data-stocktake-record]').forEach(btn =>
+        btn.addEventListener('click', () => openStocktakeRecord(btn.dataset.stocktakeRecord, blind)));
+    } catch (error) {
+      console.error(error);
+      if (document.body.contains(el)) el.innerHTML = '<p class="backup-note">盤點記錄載入失敗（可能未發布新 rules）。</p>';
+    }
+  }
+  function openStocktakeRecord(id, blind = false) {
+    const record = stocktakeRecordsCache.get(id);
+    if (!record) return;
+    const showNumbers = isAdmin() && !blind;
+    const rows = (record.items || []).map(item => {
+      const current = summaries.get(item.productId);
+      const system = item.systemQtyAtSubmit !== undefined ? item.systemQtyAtSubmit : (current ? current.balance : null);
+      const delta = system === null || system === undefined ? null : item.actualQty - system;
+      return { ...item, system, delta };
+    });
+    openModal('盤點記錄', `
+      <p>狀態：<strong>${escapeHtml(STOCKTAKE_STATUS_LABELS[record.status] || record.status)}</strong>
+        · 盤點員：${escapeHtml(record.counterUsername || '')}<br>
+        開始：${escapeHtml(stocktakeTimeText(record.startedAt))}
+        · 提交：${escapeHtml(stocktakeTimeText(record.submittedAt))}
+        ${record.appliedAt ? `<br>入帳：${escapeHtml(stocktakeTimeText(record.appliedAt))}（${escapeHtml(record.appliedBy || '')}）` : ''}
+        ${record.rejectedAt ? `<br>拒絕：${escapeHtml(stocktakeTimeText(record.rejectedAt))}（${escapeHtml(record.rejectedBy || '')}）${record.rejectReason ? '：' + escapeHtml(record.rejectReason) : ''}` : ''}
+      </p>
+      ${record.notes ? `<p>備註：${escapeHtml(record.notes)}</p>` : ''}
+      <div class="table-wrap"><table><thead><tr><th>編號</th><th>品名</th>${showNumbers ? '<th>系統</th>' : ''}<th>實數</th>${showNumbers ? '<th>差異</th>' : ''}</tr></thead>
+      <tbody>${rows.map(r => `<tr><td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td>
+        ${showNumbers ? `<td>${r.system === null || r.system === undefined ? '—' : fmt(r.system)}</td>` : ''}
+        <td>${fmt(r.actualQty)}</td>
+        ${showNumbers ? `<td>${r.delta === null ? '—' : (r.delta > 0 ? '+' : '') + fmt(r.delta)}</td>` : ''}</tr>`).join('')}
+      </tbody></table></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">關閉</button>
+        ${isAdmin() && record.status === 'submitted' ? `
+          <button type="button" class="btn btn-ghost" id="stocktakeRejectBtn">拒絕</button>
+          <button type="button" class="btn btn-primary" id="stocktakeApplyBtn">核對完，入帳</button>` : ''}
+      </div>`);
+    const applyBtn = $('#stocktakeApplyBtn');
+    if (applyBtn) applyBtn.addEventListener('click', async () => {
+      applyBtn.disabled = true;
+      try {
+        const counts = Object.fromEntries((record.items || []).map(i => [i.productId, i.actualQty]));
+        await withLoading('盤點入帳中…', () => applyStocktake(counts, record));
+        closeModal();
+        renderStocktake({ blind });
+        showToast('盤點記錄已入帳，結存已更新。');
+      } catch (error) { alert(friendlyError(error)); applyBtn.disabled = false; }
+    });
+    const rejectBtn = $('#stocktakeRejectBtn');
+    if (rejectBtn) rejectBtn.addEventListener('click', async () => {
+      const reason = prompt('拒絕原因（可留空）：', '');
+      if (reason === null) return;
+      try {
+        await withLoading('拒絕中…', () => db.collection('stocktakes').doc(record.id).update({
+          status: 'rejected', rejectedBy: profile.username || profile.email || currentUser.uid,
+          rejectedAt: serverTimestamp(), rejectReason: reason.trim(), updatedAt: serverTimestamp()
+        }));
+        closeModal();
+        renderStocktake({ blind });
+        showToast('盤點記錄已拒絕。');
+      } catch (error) { alert(friendlyError(error)); }
+    });
+  }
+
+  async function applyStocktake(counts, record = null) {
+    const entries = Object.entries(counts || {});
+    // 分批 transaction（每批最多 100 件），每批入面產品+摘要+交易一齊寫；
+    // 最後一批連盤點記錄狀態一齊改 applied。
+    for (let start = 0; start < entries.length; start += 100) {
+      const chunk = entries.slice(start, start + 100);
+      const isLast = start + 100 >= entries.length;
+      const updatedSummaries = [];
+      await db.runTransaction(async t => {
+        const loaded = [];
+        for (const [id, actualRaw] of chunk) {
+          const summary = summaries.get(id);
+          if (!summary) continue;
+          const productRef = db.collection('products').doc(id);
+          const shardRef = db.collection('summaryShards').doc(summary.shardId);
+          const [productSnap, shardSnap] = await Promise.all([t.get(productRef), t.get(shardRef)]);
+          if (!productSnap.exists) throw new Error(`貨品 ${summary.code} 不存在，可能已被刪除。`);
+          loaded.push({ id, actual: Number(actualRaw), summary, productRef, shardRef,
+            product: productSnap.data(), shardExists: shardSnap.exists });
+        }
+        for (const row of loaded) {
+          const current = row.product;
+          const actual = row.actual;
+          if ((current.reserved || 0) > actual) {
+            throw new Error(`${row.summary.code} 留貨 ${current.reserved} 多過實數 ${actual}，唔可以入帳。`);
+          }
+          const delta = actual - (current.balance || 0);
+          if (!delta) continue;
+          const totals = {
+            totalIn: current.totalIn || 0, totalOut: current.totalOut || 0,
+            balance: current.balance || 0, reserved: current.reserved || 0,
+            available: current.available || 0
+          };
+          const adjustment = { type: delta > 0 ? 'in' : 'out', qty: Math.abs(delta),
+            date: todayString(), docNo: '', party: '', note: '盤點調整（QR盤點）' };
+          applyTransaction(totals, adjustment, 1);
+          const error = totalsError(totals);
+          if (error) throw new Error(`${row.summary.code}：${error}`);
+          t.set(db.collection('transactions').doc(), {
+            productId: row.id, productCode: current.code || row.summary.code, ...adjustment,
+            createdBy: currentUser.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+          });
+          t.update(row.productRef, { ...totals, updatedAt: serverTimestamp() });
+          const updated = { ...current, id: row.id, code: current.code || row.summary.code,
+            shardId: row.summary.shardId, ...totals };
+          const summary = summaryFromProduct(updated);
+          if (row.shardExists) t.update(row.shardRef, { [`items.${row.id}`]: summary, updatedAt: serverTimestamp() });
+          else t.set(row.shardRef, { items: { [row.id]: summary }, updatedAt: serverTimestamp() });
+          updatedSummaries.push(summary);
+        }
+        if (record && isLast) {
+          t.update(db.collection('stocktakes').doc(record.id), {
+            status: 'applied',
+            appliedBy: profile.username || profile.email || currentUser.uid,
+            appliedAt: serverTimestamp(), updatedAt: serverTimestamp()
+          });
+        }
+      });
+      for (const summary of updatedSummaries) summaries.set(summary.id, summary);
+    }
+    if (record && !entries.length) throw new Error('盤點記錄冇項目。');
   }
 
   /* ---------- CSV 匯出 ---------- */
@@ -4398,28 +5219,35 @@ if (typeof document !== 'undefined') {
     if (!isAdmin()) return;
     try {
       const found = await withLoading('檢查示範資料中…', async () => {
-        const [products, txSnap] = await Promise.all([
-          loadAllProducts(), db.collection('transactions').get()
+        const [products, txSnap, photoSnap] = await Promise.all([
+          loadAllProducts(), db.collection('transactions').get(), db.collection('photos').get()
         ]);
         const transactions = [];
         txSnap.forEach(doc => transactions.push({ id: doc.id, ...(doc.data() || {}) }));
-        return findDemoProducts(products, transactions);
+        const photos = [];
+        photoSnap.forEach(doc => photos.push({ id: doc.id, ...(doc.data() || {}) }));
+        const found = findDemoProducts(products, transactions);
+        for (const f of found) {
+          f.photoIds = photos.filter(ph => ph.productId === f.product.id).map(ph => ph.id);
+          if (f.product.photoId && !f.photoIds.includes(f.product.photoId)) f.photoIds.push(f.product.photoId);
+        }
+        return found;
       });
       if (!found.length) {
-        els.removeDemoStatus.textContent = '搵唔到示範資料（C001–C013 編號＋品名吻合嘅項目），唔使移除。';
+        els.removeDemoStatus.textContent = '搵唔到示範資料（連已刪除示範貨嘅殘留都冇），唔使移除。';
         showToast('冇示範資料要移除。');
         return;
       }
       const warnCount = found.filter(f => f.warnings.length).length;
       let backupDone = false;
       openModal('移除示範資料', `
-        <p>搵到 <strong>${found.length}</strong> 件示範貨品會被移除（清單消失，交易記錄保留喺資料庫）。另外開嘅真貨項目唔會郁。</p>
+        <p>搵到 <strong>${found.length}</strong> 件示範貨品（含已刪除嘅）會被徹底清除：貨品文件、備註含「示範」嘅交易（共 ${found.reduce((a,f)=>a+f.demoTxCount,0)} 筆）同相片（共 ${found.reduce((a,f)=>a+(f.photoIds||[]).length,0)} 張）一齊刪。另外開嘅真貨項目同真交易唔會郁。</p>
         ${warnCount ? `<div class="import-warning" role="alert"><strong>⚠ ${warnCount} 件有改動痕跡</strong><p>下面標咗警告嗰啲可能入過真交易或者改過資料，請逐件核對先確認。</p></div>` : ''}
         <div class="table-wrap"><table>
-          <thead><tr><th>編號</th><th>品名</th><th>結存</th><th>交易</th><th>警告</th></tr></thead>
+          <thead><tr><th>編號</th><th>品名</th><th>狀態</th><th>示範交易</th><th>警告</th></tr></thead>
           <tbody>${found.map(f => `<tr>
             <td>${escapeHtml(f.product.code)}</td><td>${escapeHtml(f.product.name)}</td>
-            <td>${fmt(f.product.balance || 0)}</td><td>${f.txCount} 筆</td>
+            <td>${f.inactive ? '已刪除（清殘留）' : '現行'}</td><td>${f.demoTxCount} 筆</td>
             <td>${f.warnings.length ? '⚠ ' + escapeHtml(f.warnings.join('；')) : '—'}</td></tr>`).join('')}
           </tbody></table></div>
         <div class="import-backup" role="alert">
@@ -4461,9 +5289,15 @@ if (typeof document !== 'undefined') {
           await withLoading('移除示範資料中…', async () => {
             const ops = [];
             const shardFields = new Map();
-            for (const { product } of found) {
-              ops.push(batch => batch.update(db.collection('products').doc(product.id),
-                { active: false, updatedAt: serverTimestamp() }));
+            for (const f of found) {
+              const product = f.product;
+              for (const txId of f.demoTxIds || []) {
+                ops.push(batch => batch.delete(db.collection('transactions').doc(txId)));
+              }
+              for (const photoId of f.photoIds || []) {
+                ops.push(batch => batch.delete(db.collection('photos').doc(photoId)));
+              }
+              ops.push(batch => batch.delete(db.collection('products').doc(product.id)));
               const shardId = product.shardId || summaries.get(product.id)?.shardId;
               if (shardId) {
                 if (!shardFields.has(shardId)) shardFields.set(shardId, {});
@@ -4481,8 +5315,8 @@ if (typeof document !== 'undefined') {
           await loadSummaries();
           render();
           els.removeDemoStatus.textContent =
-            `✓ 已移除 ${found.length} 件示範貨品，真貨項目保留，交易記錄仍喺資料庫。`;
-          showToast(`已移除 ${found.length} 件示範貨品。`);
+            `✓ 已徹底清除 ${found.length} 件示範貨品連示範交易同相片，真貨項目同真交易保留。`;
+          showToast(`已清除 ${found.length} 件示範貨品連殘留。`);
         } catch (error) {
           showFormError(`移除中途失敗，可以再撳一次繼續：${friendlyError(error)}`);
           event.target.disabled = false;
@@ -4982,6 +5816,8 @@ if (typeof document !== 'undefined') {
     else if (action === 'add') openProductForm();
     else if (action === 'users') location.hash = '#/users';
     else if (action === 'print') openPrintDialog();
+    else if (action === 'labels') location.hash = '#/labels';
+    else if (action === 'stocktake') location.hash = '#/stocktake';
     else if (action === 'export-products') exportProducts();
     else if (action === 'export-tx') exportTransactions();
     else if (action === 'batch') location.hash = '#/batch';
@@ -5004,6 +5840,8 @@ if (typeof document !== 'undefined') {
   els.addProductBtn.addEventListener('click', () => openProductForm());
   els.usersBtn.addEventListener('click', () => { location.hash = '#/users'; });
   els.printBtn.addEventListener('click', openPrintDialog);
+  els.labelsBtn.addEventListener('click', () => { location.hash = '#/labels'; });
+  els.stocktakeBtn.addEventListener('click', () => { location.hash = '#/stocktake'; });
   $('#exportTxBtn').addEventListener('click', exportTransactions);
   $('#exportProductsBtn').addEventListener('click', exportProducts);
   els.importTxBtn.addEventListener('click', () => pickCsvImport('transactions'));
@@ -5048,12 +5886,16 @@ if (typeof document !== 'undefined') {
     if (event.key === 'Escape' && !els.modalBackdrop.hidden) closeModal();
     else if (event.key === 'Escape') closeDrawer();
   });
-  const goHome = () => { location.hash = isPrintOnly() ? '#/print' : '#/'; };
+  const goHome = () => { location.hash = isPrintOnly() ? '#/print' : isCounter() ? '#/stocktake' : '#/'; };
   $('#brandHome').addEventListener('click', goHome);
   $('#brandHome').addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') goHome();
   });
   els.printOnlyPrintBtn.addEventListener('click', openPrintDialog);
+  els.printOnlyLabelsBtn.addEventListener('click', () => { location.hash = '#/labels'; });
+  els.labelPreviewBackBtn.addEventListener('click', () => { location.hash = '#/labels'; });
+  els.labelPreviewPrintBtn.addEventListener('click', () => { if (canPrint() && labelPreviewData) window.print(); });
+  els.labelPreviewPdfBtn.addEventListener('click', downloadLabelPdf);
   els.printOnlyLogoutBtn.addEventListener('click', doLogout);
   els.printPreviewBackBtn.addEventListener('click', () => {
     location.hash = isPrintOnly() ? '#/print' : '#/';
@@ -5072,6 +5914,11 @@ if (typeof document !== 'undefined') {
     els.printPreviewPdfBtn.closest('.print-preview-toolbar').classList.add('ios-pdf');
     els.printPreviewHint.textContent =
       '確認下面清單啱先撳「下載 PDF」，之後可以儲存或者分享出去列印。';
+    els.labelPreviewPdfBtn.hidden = false;
+    els.labelPreviewPrintBtn.classList.remove('btn-primary');
+    els.labelPreviewPrintBtn.classList.add('btn-ghost');
+    els.labelPreviewPdfBtn.closest('.label-toolbar').classList.add('ios-pdf');
+    els.labelPreviewHint.textContent = 'A4 一頁 24 張。撳「下載 PDF」儲存或者分享出去列印，沿虛線剪開貼上貨。';
   }
   els.photoInput.addEventListener('change', async () => {
     const file = els.photoInput.files[0];

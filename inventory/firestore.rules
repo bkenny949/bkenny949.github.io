@@ -8,6 +8,7 @@ rules_version = '2';
 //   products/{internalId}    貨品主檔 + 累計總數（internal ID 主鍵，code 係唯一可改欄位）
 //   transactions/{id}        交易記錄（source of truth）
 //   photos/{photoId}         相片 AVIF bytes，同貨品分開存，撳入先讀
+//   stocktakes/{id}          盤點記錄（盤點員 role='viewer'+stocktakeOnly=true，盲數介面）
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -37,6 +38,24 @@ service cloud.firestore {
 
     function isAdmin() {
       return hasProfile() && role() == 'admin';
+    }
+
+    function isCounter() {
+      return hasProfile() && role() == 'viewer'
+        && get(userPath()).data.get('stocktakeOnly', false) == true;
+    }
+
+    function validStocktake(data) {
+      return data.keys().hasOnly([
+          'counterUid', 'counterUsername', 'status', 'items', 'notes',
+          'startedAt', 'updatedAt', 'submittedAt',
+          'appliedBy', 'appliedAt', 'rejectedBy', 'rejectedAt', 'rejectReason'
+        ])
+        && data.counterUid is string
+        && data.counterUsername is string && data.counterUsername.size() <= 80
+        && data.status in ['draft', 'submitted', 'applied', 'rejected']
+        && data.items is list && data.items.size() <= 10000
+        && data.notes is string && data.notes.size() <= 300;
     }
 
     function validProduct(data) {
@@ -147,6 +166,35 @@ service cloud.firestore {
         && request.resource.data.updatedBy == request.auth.uid
         && request.resource.data.productId == resource.data.productId;
       allow delete: if isAdmin();
+    }
+
+    // 盤點記錄：盤點員／可編輯／管理員開自己嘅草稿同提交；
+    // 管理員睇全部、入帳（submitted -> applied）或者拒絕（-> rejected）；
+    // applied/rejected 之後唔可以再改。盤點員只讀到自己嘅記錄。
+    match /stocktakes/{stocktakeId} {
+      allow read: if isAdmin()
+        || (hasProfile() && resource.data.counterUid == request.auth.uid);
+      allow create: if (canEdit() || isCounter())
+        && validStocktake(request.resource.data)
+        && request.resource.data.counterUid == request.auth.uid
+        && request.resource.data.status in ['draft', 'submitted'];
+      allow update: if validStocktake(request.resource.data)
+        && request.resource.data.counterUid == resource.data.counterUid
+        && (
+          // 本人：草稿改草稿／提交
+          (resource.data.counterUid == request.auth.uid
+            && resource.data.status == 'draft'
+            && request.resource.data.status in ['draft', 'submitted'])
+          // 管理員：已提交先可以入帳／拒絕，唔可以改內容
+          || (isAdmin()
+            && resource.data.status == 'submitted'
+            && request.resource.data.status in ['applied', 'rejected']
+            && request.resource.data.items == resource.data.items
+            && request.resource.data.notes == resource.data.notes)
+        );
+      allow delete: if isAdmin()
+        || (resource.data.counterUid == request.auth.uid
+          && resource.data.status == 'draft');
     }
 
     // 其他所有路徑一律拒絕。
