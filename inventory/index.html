@@ -799,7 +799,7 @@ body.print-only .drawer-sep { display: none; }
 
           <div class="backup-block">
             <h3>🧹 移除示範資料</h3>
-            <p>徹底清除示範嗰 13 件貨品（C001–C013，編號同品名完全吻合先算，連已刪除嘅殘留）：貨品文件、備註含「示範」嘅交易同相片一齊刪。另外開嘅真貨項目同真交易唔會郁。清除前會列清單俾你核對，有非示範交易會警告，兼強制先下載備份。</p>
+            <p>徹底清除示範嗰 13 件貨品（C001–C013，編號同品名完全吻合先算，連已刪除嘅殘留）：貨品文件、相片一齊刪；示範交易直接認備註標記（示範數據／客戶留貨示範／留貨拎走示範）清除，貨品文件唔見咗或者改咗名嘅孤兒交易都清得走。另外開嘅真貨項目同冇標記嘅真交易唔會郁。清除前會列清單同孤兒筆數俾你核對，有非示範交易會警告，兼強制先下載備份。</p>
             <button type="button" class="btn btn-ghost" id="removeDemoBtn">移除示範資料</button>
             <p class="backup-note" id="removeDemoStatus"></p>
           </div>
@@ -916,7 +916,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.3';
+const APP_VERSION = 'v1.0.4';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -2056,6 +2056,13 @@ function makeSeedTransactions() {
   return transactions;
 }
 
+// 示範交易備註標記：貨品文件改咗名／已經刪走都認得，唔靠貨品認交易。
+const DEMO_TX_NOTE_MARKERS = ['示範數據', '客戶留貨示範', '留貨拎走示範'];
+function isDemoTransactionNote(note) {
+  const text = String(note || '');
+  return DEMO_TX_NOTE_MARKERS.some(marker => text.includes(marker));
+}
+
 // 認示範貨：編號＋品名同 SEED_PRODUCTS 完全吻合先算（真貨另外開項目唔會誤中）。
 // 非示範交易／改過分類包裝相片只出警告，唔阻止——預覽俾管理員核對。
 function findDemoProducts(products, transactions = []) {
@@ -2088,13 +2095,36 @@ function findDemoProducts(products, transactions = []) {
       if (expected.get(key) > 0) expected.set(key, expected.get(key) - 1);
       else nonDemoTx += 1;
     }
-    const demoTxIds = txs.filter(tx => String(tx.note || '').includes('示範')).map(tx => tx.id).filter(Boolean);
+    const demoTxIds = txs.filter(tx => isDemoTransactionNote(tx.note)).map(tx => tx.id).filter(Boolean);
     const missingTx = [...expected.values()].reduce((a, b) => a + b, 0);
     if (nonDemoTx) warnings.push(`有 ${nonDemoTx} 筆非示範交易`);
     if (missingTx) warnings.push(`少咗 ${missingTx} 筆示範交易`);
     found.push({ product, seed, warnings, txCount: txs.length, nonDemoTx, demoTxIds, demoTxCount: demoTxIds.length, inactive: product.active === false });
   }
   return found.sort((a, b) => a.seed.code.localeCompare(b.seed.code));
+}
+
+// 完整清除計劃：示範貨品之外，再直接認備註標記搵孤兒示範交易——
+// 貨品文件唔見咗、改咗名／編號、或者已經刪走，交易都清得走。
+// 孤兒只刪交易本身，唔郁佢掛住嘅貨品（可能係真貨）；冇標記嘅真交易唔入計劃。
+function planDemoPurge(products, transactions = []) {
+  const found = findDemoProducts(products, transactions);
+  const covered = new Set(found.flatMap(f => f.demoTxIds));
+  const seen = new Set();
+  const orphanTransactions = (transactions || []).filter(tx => {
+    if (!tx || !tx.id || covered.has(tx.id) || seen.has(tx.id)) return false;
+    if (!isDemoTransactionNote(tx.note)) return false;
+    seen.add(tx.id);
+    return true;
+  }).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))
+    || String(a.productCode || '').localeCompare(String(b.productCode || ''))
+    || String(a.docNo || '').localeCompare(String(b.docNo || '')));
+  return {
+    products: found,
+    orphanTransactions,
+    orphanTxIds: orphanTransactions.map(tx => tx.id),
+    demoTxCount: covered.size + orphanTransactions.length
+  };
 }
 
 /* ---- QR Label + 盤點純邏輯 ---- */
@@ -2168,6 +2198,7 @@ if (typeof module !== 'undefined' && module.exports) {
     resolveBatchProduct, planBatchTransactions, productTemplateRows, transactionTemplateRows,
     crc32, buildZip, parseZip, unzipEntry, backupZipFilename,
     SEED_PRODUCTS, SEED_PHOTOS, makeSeedTransactions, findDemoProducts,
+    DEMO_TX_NOTE_MARKERS, isDemoTransactionNote, planDemoPurge,
     LABELS_PER_PAGE, expandLabelSelection, labelPages, resolveStocktakeInput, mergeStocktakeCount, stocktakePlan
   };
 }
@@ -5213,12 +5244,14 @@ if (typeof document !== 'undefined') {
 
 
   /* ---------- 移除示範資料（管理員）：只刪示範項目，真貨唔郁 ----------
-   * 認編號＋品名完全吻合 SEED_PRODUCTS；預覽列清單＋非示範交易警告，
-   * 強制下載備份＋勾選確認先軟刪除（active:false、摘要移除、交易保留）。 */
+   * 示範貨認編號＋品名完全吻合 SEED_PRODUCTS；另外直接認備註標記
+   * （示範數據／客戶留貨示範／留貨拎走示範）清孤兒示範交易——貨品文件
+   * 唔見／改名／已刪都清得走。預覽列清單＋孤兒筆數，強制下載備份＋
+   * 勾選確認先徹底刪除（貨品文件、示範交易、相片、摘要）。 */
   async function removeDemoData() {
     if (!isAdmin()) return;
     try {
-      const found = await withLoading('檢查示範資料中…', async () => {
+      const plan = await withLoading('檢查示範資料中…', async () => {
         const [products, txSnap, photoSnap] = await Promise.all([
           loadAllProducts(), db.collection('transactions').get(), db.collection('photos').get()
         ]);
@@ -5226,30 +5259,37 @@ if (typeof document !== 'undefined') {
         txSnap.forEach(doc => transactions.push({ id: doc.id, ...(doc.data() || {}) }));
         const photos = [];
         photoSnap.forEach(doc => photos.push({ id: doc.id, ...(doc.data() || {}) }));
-        const found = findDemoProducts(products, transactions);
-        for (const f of found) {
+        const plan = planDemoPurge(products, transactions);
+        for (const f of plan.products) {
           f.photoIds = photos.filter(ph => ph.productId === f.product.id).map(ph => ph.id);
           if (f.product.photoId && !f.photoIds.includes(f.product.photoId)) f.photoIds.push(f.product.photoId);
         }
-        return found;
+        return plan;
       });
-      if (!found.length) {
-        els.removeDemoStatus.textContent = '搵唔到示範資料（連已刪除示範貨嘅殘留都冇），唔使移除。';
+      const found = plan.products;
+      const orphans = plan.orphanTransactions;
+      if (!found.length && !orphans.length) {
+        els.removeDemoStatus.textContent = '搵唔到示範資料（連孤兒示範交易都冇），唔使移除。';
         showToast('冇示範資料要移除。');
         return;
       }
       const warnCount = found.filter(f => f.warnings.length).length;
+      const photoCount = found.reduce((a, f) => a + (f.photoIds || []).length, 0);
       let backupDone = false;
       openModal('移除示範資料', `
-        <p>搵到 <strong>${found.length}</strong> 件示範貨品（含已刪除嘅）會被徹底清除：貨品文件、備註含「示範」嘅交易（共 ${found.reduce((a,f)=>a+f.demoTxCount,0)} 筆）同相片（共 ${found.reduce((a,f)=>a+(f.photoIds||[]).length,0)} 張）一齊刪。另外開嘅真貨項目同真交易唔會郁。</p>
+        <p>搵到 <strong>${found.length}</strong> 件示範貨品（含已刪除嘅）同 <strong>${plan.demoTxCount}</strong> 筆示範交易會被徹底清除${photoCount ? `，連相片 ${photoCount} 張` : ''}。另外開嘅真貨項目同冇示範標記嘅真交易唔會郁。</p>
+        ${orphans.length ? `<div class="import-warning" role="alert"><strong>🧹 孤兒示範交易 ${orphans.length} 筆</strong><p>呢啲交易備註有示範標記，但掛住嘅貨品文件已經唔見／改咗名／認唔返係示範貨，所以之前清唔走。今次直接認備註清走，只刪交易，唔郁貨品。</p>
+          ${orphans.slice(0, 20).map(tx => `<p>${escapeHtml(tx.productCode || '—')} · ${escapeHtml(tx.date || '—')} · ${escapeHtml(tx.docNo || '—')} · ${escapeHtml(tx.party || '—')} · ${escapeHtml(tx.note || '')}</p>`).join('')}
+          ${orphans.length > 20 ? `<p>只列頭 20 筆，合共 ${orphans.length} 筆會一齊刪。</p>` : ''}
+        </div>` : ''}
         ${warnCount ? `<div class="import-warning" role="alert"><strong>⚠ ${warnCount} 件有改動痕跡</strong><p>下面標咗警告嗰啲可能入過真交易或者改過資料，請逐件核對先確認。</p></div>` : ''}
-        <div class="table-wrap"><table>
+        ${found.length ? `<div class="table-wrap"><table>
           <thead><tr><th>編號</th><th>品名</th><th>狀態</th><th>示範交易</th><th>警告</th></tr></thead>
           <tbody>${found.map(f => `<tr>
             <td>${escapeHtml(f.product.code)}</td><td>${escapeHtml(f.product.name)}</td>
             <td>${f.inactive ? '已刪除（清殘留）' : '現行'}</td><td>${f.demoTxCount} 筆</td>
             <td>${f.warnings.length ? '⚠ ' + escapeHtml(f.warnings.join('；')) : '—'}</td></tr>`).join('')}
-          </tbody></table></div>
+          </tbody></table></div>` : ''}
         <div class="import-backup" role="alert">
           <strong>⛔ 移除前必須先下載備份</strong>
           <p>下載目前數據嘅備份 zip 先可以移除。</p>
@@ -5258,12 +5298,12 @@ if (typeof document !== 'undefined') {
         </div>
         <label class="import-confirm-check">
           <input type="checkbox" id="removeDemoCheck">
-          <span>我已核對上面 ${found.length} 件係示範貨品，確認移除</span>
+          <span>我已核對上面係示範資料（${found.length} 件貨品、${plan.demoTxCount} 筆示範交易${orphans.length ? `，含孤兒 ${orphans.length} 筆` : ''}），確認移除</span>
         </label>
         <div class="form-error" id="formError"></div>
         <div class="form-actions">
           <button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>
-          <button type="button" class="btn btn-primary" id="removeDemoApplyBtn" disabled>移除 ${found.length} 件示範貨品</button>
+          <button type="button" class="btn btn-primary" id="removeDemoApplyBtn" disabled>移除示範資料</button>
         </div>`);
       const refresh = () => {
         $('#removeDemoApplyBtn').disabled = !(backupDone && $('#removeDemoCheck').checked);
@@ -5289,11 +5329,10 @@ if (typeof document !== 'undefined') {
           await withLoading('移除示範資料中…', async () => {
             const ops = [];
             const shardFields = new Map();
+            const txIds = new Set(plan.orphanTxIds);
             for (const f of found) {
               const product = f.product;
-              for (const txId of f.demoTxIds || []) {
-                ops.push(batch => batch.delete(db.collection('transactions').doc(txId)));
-              }
+              for (const txId of f.demoTxIds || []) txIds.add(txId);
               for (const photoId of f.photoIds || []) {
                 ops.push(batch => batch.delete(db.collection('photos').doc(photoId)));
               }
@@ -5305,6 +5344,9 @@ if (typeof document !== 'undefined') {
                   firebase.firestore.FieldValue.delete();
               }
             }
+            for (const txId of txIds) {
+              ops.push(batch => batch.delete(db.collection('transactions').doc(txId)));
+            }
             for (const [shardId, fields] of shardFields) {
               ops.push(batch => batch.update(db.collection('summaryShards').doc(shardId),
                 { ...fields, updatedAt: serverTimestamp() }));
@@ -5315,8 +5357,8 @@ if (typeof document !== 'undefined') {
           await loadSummaries();
           render();
           els.removeDemoStatus.textContent =
-            `✓ 已徹底清除 ${found.length} 件示範貨品連示範交易同相片，真貨項目同真交易保留。`;
-          showToast(`已清除 ${found.length} 件示範貨品連殘留。`);
+            `✓ 已徹底清除 ${found.length} 件示範貨品、${plan.demoTxCount} 筆示範交易${orphans.length ? `（含孤兒 ${orphans.length} 筆）` : ''}同相片，真貨項目同真交易保留。`;
+          showToast('已清除示範資料連孤兒交易。');
         } catch (error) {
           showFormError(`移除中途失敗，可以再撳一次繼續：${friendlyError(error)}`);
           event.target.disabled = false;
