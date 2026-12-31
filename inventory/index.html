@@ -164,6 +164,16 @@ button { cursor: pointer; }
 .history-head h3 { margin: 0; font-size: 22px; }
 .history-head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+/* 盤點表欄少，唔跟全域 820px min-width，平板／電話唔使橫拉先見到查看掣 */
+.compact-table, .stocktake-records-table { min-width: 0; }
+.stocktake-records-wrap { overflow-x: visible; }
+.stocktake-records-table { table-layout: fixed; }
+.stocktake-records-table th:nth-child(1), .stocktake-records-table td:nth-child(1) { width: 30%; overflow-wrap: anywhere; }
+.stocktake-records-table th:nth-child(2), .stocktake-records-table td:nth-child(2) { width: 45%; overflow-wrap: anywhere; }
+.stocktake-records-table th:nth-child(3), .stocktake-records-table td:nth-child(3) { width: 25%; }
+.stocktake-record-row { cursor: pointer; }
+.stocktake-record-row:hover td, .stocktake-record-row:focus td { background: var(--surface-2); }
+.stocktake-record-row:focus { outline: 2px solid var(--orange); outline-offset: -2px; }
 table { width: 100%; border-collapse: collapse; min-width: 820px; background: #fff; }
 th, td { padding: 11px 12px; border-bottom: 1px solid #F7E3CE; text-align: left; vertical-align: top; }
 th { background: var(--surface-2); color: #6B4A33; font-size: 12px; letter-spacing: .04em; white-space: nowrap; }
@@ -989,7 +999,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.12';
+const APP_VERSION = 'v1.0.13';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -4494,7 +4504,7 @@ if (typeof document !== 'undefined') {
           </div>
         </article>` : `<article class="detail-card stocktake-summary">
           <h3>盤點結果</h3>
-          ${plan.rows.length ? `<div class="table-wrap"><table><thead><tr><th>編號</th><th>品名</th><th>系統</th><th>實數</th><th>差異</th></tr></thead>
+          ${plan.rows.length ? `<div class="table-wrap"><table class="compact-table"><thead><tr><th>編號</th><th>品名</th><th>系統</th><th>實數</th><th>差異</th></tr></thead>
               <tbody>${plan.rows.map(r => `<tr><td>${escapeHtml(r.item.code)}${r.deleted ? ' <span class="warn">已刪除</span>' : ''}</td><td>${escapeHtml(r.item.name)}</td>
                 <td>${fmt(r.system)}</td><td>${fmt(r.actual)}</td>
                 <td class="${r.error ? 'stocktake-error' : ''}">${r.delta > 0 ? '+' : ''}${fmt(r.delta)}${r.error ? ` ⚠ ${escapeHtml(r.error)}` : ''}</td></tr>`).join('')}</tbody></table></div>`
@@ -4779,16 +4789,19 @@ if (typeof document !== 'undefined') {
       records.sort((a, b) => String(b.submittedAt || b.startedAt || '').localeCompare(String(a.submittedAt || a.startedAt || '')));
       stocktakeRecordsCache = new Map(records.map(r => [r.id, r]));
       if (!document.body.contains(el)) return;
-      const visibleItems = r => r.items || [];
-      el.innerHTML = records.length ? `<div class="table-wrap"><table>
-        <thead><tr><th>狀態</th><th>盤點員</th><th>件數</th><th>提交／開始</th><th></th></tr></thead>
-        <tbody>${records.map(r => `<tr><td>${escapeHtml(STOCKTAKE_STATUS_LABELS[r.status] || r.status)}</td>
-          <td>${escapeHtml(r.counterUsername || '')}</td><td>${visibleItems(r).length}</td>
-          <td>${escapeHtml(stocktakeTimeText(r.submittedAt || r.startedAt))}</td>
-          <td><button type="button" class="small-btn" data-stocktake-record="${escapeHtml(r.id)}">查看</button></td></tr>`).join('')}
+      el.innerHTML = records.length ? `<div class="table-wrap stocktake-records-wrap"><table class="stocktake-records-table">
+        <thead><tr><th>盤點員</th><th>提交時間</th><th>狀態</th></tr></thead>
+        <tbody>${records.map(r => `<tr class="stocktake-record-row" tabindex="0" role="button" aria-label="查看 ${escapeHtml(r.counterUsername || '')} 嘅盤點記錄" data-stocktake-record="${escapeHtml(r.id)}">
+          <td data-label="盤點員">${escapeHtml(r.counterUsername || '')}</td>
+          <td data-label="提交時間">${escapeHtml(stocktakeTimeText(r.submittedAt || r.startedAt))}</td>
+          <td data-label="狀態">${escapeHtml(STOCKTAKE_STATUS_LABELS[r.status] || r.status)}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="backup-note">未有盤點記錄。</p>';
-      el.querySelectorAll('[data-stocktake-record]').forEach(btn =>
-        btn.addEventListener('click', () => openStocktakeRecord(btn.dataset.stocktakeRecord, blind)));
+      el.querySelectorAll('[data-stocktake-record]').forEach(row => {
+        row.addEventListener('click', () => openStocktakeRecord(row.dataset.stocktakeRecord, blind));
+        row.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openStocktakeRecord(row.dataset.stocktakeRecord, blind); }
+        });
+      });
     } catch (error) {
       console.error(error);
       if (document.body.contains(el)) el.innerHTML = '<p class="backup-note">盤點記錄載入失敗（可能未發布新 rules）。</p>';
@@ -4815,7 +4828,7 @@ if (typeof document !== 'undefined') {
       </p>
       ${record.notes ? `<p>備註：${escapeHtml(record.notes)}</p>` : ''}
       ${rows.some(r => r.deleted) ? `<p class="warn">⚠ 有 ${rows.filter(r => r.deleted).length} 件已刪除貨：入帳會跳過，唔會復活或者改佢哋嘅數。</p>` : ''}
-      <div class="table-wrap"><table><thead><tr><th>編號</th><th>品名</th>${showNumbers ? '<th>系統</th>' : ''}<th>實數</th>${showNumbers ? '<th>差異</th>' : ''}</tr></thead>
+      <div class="table-wrap"><table class="compact-table"><thead><tr><th>編號</th><th>品名</th>${showNumbers ? '<th>系統</th>' : ''}<th>實數</th>${showNumbers ? '<th>差異</th>' : ''}</tr></thead>
       <tbody>${rows.map(r => `<tr><td>${escapeHtml(r.code)}${r.deleted ? ' <span class="warn">已刪除</span>' : ''}</td><td>${escapeHtml(r.name)}</td>
         ${showNumbers ? `<td>${r.system === null || r.system === undefined ? '—' : fmt(r.system)}</td>` : ''}
         <td>${fmt(r.actualQty)}</td>
