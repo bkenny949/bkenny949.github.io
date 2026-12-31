@@ -634,15 +634,10 @@ body.print-only .drawer-sep { display: none; }
     </nav>
 
     <div class="mode-banner" id="legacyBanner" hidden>
-      <span>⚠ 偵測到舊格式數據（貨品編號做主鍵）。新版只支援 internal ID 格式，為免整亂數據，編輯功能已暫停。管理員請去「備份／匯入」頁下載備份後清空重置，再重新匯入示範數據或由空白開始。</span>
+      <span>⚠ 偵測到舊格式數據（貨品編號做主鍵）。新版只支援 internal ID 格式，為免整亂數據，編輯功能已暫停。管理員請去「備份／匯入」頁下載備份後清空重置，再由空白開始入真貨。</span>
       <button class="btn btn-primary btn-small" id="legacyResetBtn" type="button">去備份頁重置</button>
     </div>
 
-    <div class="mode-banner" id="seedBanner" hidden>
-      <span>資料庫目前係空嘅。可以一鍵匯入示範數據（13 件貨品連交易同相片）試用，之後隨時可以逐件刪除。</span>
-      <button class="btn btn-primary btn-small" id="seedBtn" type="button">匯入示範數據</button>
-      <button class="text-btn" id="seedDismissBtn" type="button">唔使，由空白開始</button>
-    </div>
 
     <main class="page">
       <section id="listView">
@@ -714,8 +709,15 @@ body.print-only .drawer-sep { display: none; }
           </div>
 
           <div class="backup-block">
+            <h3>🧹 移除示範資料</h3>
+            <p>只移除示範嗰 13 件貨品（C001–C013，編號同品名完全吻合先算），另外開嘅真貨項目唔會郁。移除前會列清單俾你核對，有非示範交易會警告，兼強制先下載備份。交易記錄會保留喺資料庫。</p>
+            <button type="button" class="btn btn-ghost" id="removeDemoBtn">移除示範資料</button>
+            <p class="backup-note" id="removeDemoStatus"></p>
+          </div>
+
+          <div class="backup-block">
             <h3>🆔 清空重置（internal ID 新格式）</h3>
-            <p>新版每件貨有不變嘅 internal ID 做主鍵，貨品編號係可以任改嘅唯一欄位。舊格式數據唔會遷移：清空會刪除全部貨品、交易、相片同摘要（用戶帳號保留），之後可以匯入示範數據或者由空白開始。清空前會強制下載備份，兼要打字確認。</p>
+            <p>新版每件貨有不變嘅 internal ID 做主鍵，貨品編號係可以任改嘅唯一欄位。舊格式數據唔會遷移：清空會刪除全部貨品、交易、相片同摘要（用戶帳號保留），之後由空白開始入真貨。清空前會強制下載備份，兼要打字確認。</p>
             <button type="button" class="btn btn-ghost" id="resetBtn">清空全部存貨數據</button>
             <p class="backup-note" id="resetStatus"></p>
           </div>
@@ -811,7 +813,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.1';
+const APP_VERSION = 'v1.0.2';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -1892,7 +1894,7 @@ function backupZipFilename(date) {
     `-${pad(date.getHours())}${pad(date.getMinutes())}.zip`;
 }
 
-/* ---------------- 示範數據（首次匯入用） ---------------- */
+/* ---------------- 示範數據定義（只供「移除示範資料」認貨，唔再匯入） ---------------- */
 
 const SEED_PRODUCTS = [
   { code: 'C001', category: '其他', name: '冰櫃', unit: '1 pcs' },
@@ -1949,6 +1951,46 @@ function makeSeedTransactions() {
   return transactions;
 }
 
+// 認示範貨：編號＋品名同 SEED_PRODUCTS 完全吻合先算（真貨另外開項目唔會誤中）。
+// 非示範交易／改過分類包裝相片只出警告，唔阻止——預覽俾管理員核對。
+function findDemoProducts(products, transactions = []) {
+  const seedByCode = new Map(SEED_PRODUCTS.map(seed => [seed.code, seed]));
+  const seedTxByCode = new Map();
+  for (const tx of makeSeedTransactions()) {
+    if (!seedTxByCode.has(tx.productCode)) seedTxByCode.set(tx.productCode, []);
+    seedTxByCode.get(tx.productCode).push(tx);
+  }
+  const sig = tx => [tx.date, tx.docNo || '', tx.party || '', tx.type, Number(tx.qty), tx.note || ''].join('\u0001');
+  const list = products instanceof Map ? [...products.values()] : [...(products || [])];
+  const found = [];
+  for (const product of list) {
+    if (!product || product.active === false) continue;
+    const seed = seedByCode.get(normalizeProductCode(product.code));
+    if (!seed || String(product.name || '').trim() !== seed.name) continue;
+    const warnings = [];
+    if ((product.category || '') !== seed.category) warnings.push(`分類已改（${product.category || '空'}）`);
+    if ((product.unit || '') !== seed.unit) warnings.push(`包裝／單位已改（${product.unit || '空'}）`);
+    const seedPhoto = Boolean(SEED_PHOTOS[seed.code]);
+    if (Number(product.photoVersion || 0) > 1) warnings.push('相片已更換');
+    else if (!seedPhoto && product.photoId) warnings.push('加咗相片（示範原本冇相）');
+    else if (seedPhoto && !product.photoId) warnings.push('示範相片已移除');
+    const txs = (transactions || []).filter(tx => tx.productId === product.id);
+    const expected = new Map();
+    for (const tx of seedTxByCode.get(seed.code) || []) expected.set(sig(tx), (expected.get(sig(tx)) || 0) + 1);
+    let nonDemoTx = 0;
+    for (const tx of txs) {
+      const key = sig(tx);
+      if (expected.get(key) > 0) expected.set(key, expected.get(key) - 1);
+      else nonDemoTx += 1;
+    }
+    const missingTx = [...expected.values()].reduce((a, b) => a + b, 0);
+    if (nonDemoTx) warnings.push(`有 ${nonDemoTx} 筆非示範交易`);
+    if (missingTx) warnings.push(`少咗 ${missingTx} 筆示範交易`);
+    found.push({ product, seed, warnings, txCount: txs.length, nonDemoTx });
+  }
+  return found.sort((a, b) => a.seed.code.localeCompare(b.seed.code));
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     TYPE_LABELS, ROLE_LABELS, UI_ROLE_LABELS, uiRoleOf, roleFieldsForUiRole, uiRoleLabel,
@@ -1969,7 +2011,7 @@ if (typeof module !== 'undefined' && module.exports) {
     parseTsvPaste, nextProductCode, batchProductRowsToCsvRows,
     resolveBatchProduct, planBatchTransactions, productTemplateRows, transactionTemplateRows,
     crc32, buildZip, parseZip, unzipEntry, backupZipFilename,
-    SEED_PRODUCTS, SEED_PHOTOS, makeSeedTransactions
+    SEED_PRODUCTS, SEED_PHOTOS, makeSeedTransactions, findDemoProducts
   };
 }
 
@@ -1997,7 +2039,7 @@ if (typeof document !== 'undefined') {
     restoreBtn: $('#restoreBtn'), backupBtn: $('#backupBtn'), drawerBackupBtn: $('#drawerBackupBtn'),
     batchBtn: $('#batchBtn'), drawerBatchBtn: $('#drawerBatchBtn'), batchView: $('#batchView'),
     batchProductList: $('#batchProductList'),
-    backupView: $('#backupView'), backupDownloadBtn: $('#backupDownloadBtn'), resetBtn: $('#resetBtn'), resetStatus: $('#resetStatus'), legacyBanner: $('#legacyBanner'), legacyResetBtn: $('#legacyResetBtn'),
+    backupView: $('#backupView'), backupDownloadBtn: $('#backupDownloadBtn'), resetBtn: $('#resetBtn'), resetStatus: $('#resetStatus'), removeDemoBtn: $('#removeDemoBtn'), removeDemoStatus: $('#removeDemoStatus'), legacyBanner: $('#legacyBanner'), legacyResetBtn: $('#legacyResetBtn'),
     csvInput: $('#csvInput'), zipInput: $('#zipInput'),
     printBtn: $('#printBtn'), drawerPrintBtn: $('#drawerPrintBtn'),
     printPreviewView: $('#printPreviewView'), printPreviewSheet: $('#printPreviewSheet'),
@@ -2006,7 +2048,6 @@ if (typeof document !== 'undefined') {
     printPreviewPrintBtn: $('#printPreviewPrintBtn'),
     printPreviewPdfBtn: $('#printPreviewPdfBtn'),
     printPreviewHint: $('#printPreviewHint'),
-    seedBanner: $('#seedBanner'), seedBtn: $('#seedBtn'), seedDismissBtn: $('#seedDismissBtn'),
     listView: $('#listView'), detailView: $('#detailView'), usersView: $('#usersView'),
     summaryGrid: $('#summaryGrid'), searchInput: $('#searchInput'), sortSelect: $('#sortSelect'),
     categoryChips: $('#categoryChips'), productGrid: $('#productGrid'),
@@ -2255,9 +2296,6 @@ if (typeof document !== 'undefined') {
     legacyDataDetected = [...summaries.keys()].some(id => !validProductId(id));
     els.legacyBanner.hidden = !legacyDataDetected;
     els.legacyResetBtn.hidden = !isAdmin();
-    const empty = summaries.size === 0;
-    els.seedBanner.hidden = legacyDataDetected
-      || !(empty && canEdit() && !sessionStorage.getItem('inventory.seedDismissed'));
   }
 
   // 編號唯一性要連已刪除（active=false）貨品一齊 check，summaries 只有現行貨，
@@ -2477,7 +2515,7 @@ if (typeof document !== 'undefined') {
     els.emptyState.hidden = rows.length !== 0;
     if (summaries.size === 0) {
       els.emptyTitle.textContent = '未有貨品';
-      els.emptyText.textContent = canEdit() ? '撳「新增貨品」加入第一件貨，或者匯入示範數據。' : '管理員未加入貨品。';
+      els.emptyText.textContent = canEdit() ? '撳「新增貨品」加入第一件貨，或者用批量輸入入貨。' : '管理員未加入貨品。';
     } else {
       els.emptyTitle.textContent = '搵唔到貨品';
       els.emptyText.textContent = '試下清除搜尋字眼，或者揀返「全部」分類。';
@@ -2758,7 +2796,6 @@ if (typeof document !== 'undefined') {
     });
     summaries.set(id, summaryFromProduct(product));
     shardCounts[shardId] = (shardCounts[shardId] || 0) + 1;
-    els.seedBanner.hidden = true;
     return product;
   }
 
@@ -3142,79 +3179,6 @@ if (typeof document !== 'undefined') {
       alert(friendlyError(error));
     }
   }
-
-  /* ---------- 首次匯入示範數據 ---------- */
-
-  async function seedDemoData() {
-    if (legacyBlocked()) return;
-    if (!confirm('匯入示範數據？會建立 13 件貨品、示範交易同 5 張相。')) return;
-    try {
-      await withLoading('匯入示範數據中…', async () => {
-        const shardId = shardIdForIndex(0);
-        const transactions = makeSeedTransactions();
-        const batch = db.batch();
-        const items = {};
-        const seedIds = {};
-        for (const seed of SEED_PRODUCTS) {
-          const id = makeProductId();
-          seedIds[seed.code] = id;
-          const productTx = transactions.filter(tx => tx.productCode === seed.code);
-          const totals = computeTotals(productTx);
-          const hasPhoto = Boolean(SEED_PHOTOS[seed.code]);
-          const product = {
-            id, ...seed, shardId,
-            photoId: hasPhoto ? `photo-${id}` : '',
-            photoVersion: hasPhoto ? 1 : 0,
-            ...totals, active: true
-          };
-          batch.set(db.collection('products').doc(id), {
-            ...product, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
-          });
-          items[id] = summaryFromProduct(product);
-        }
-        const baseTime = Date.UTC(2026, 0, 1);
-        for (const tx of transactions) {
-          const { seq, ...fields } = tx;
-          batch.set(db.collection('transactions').doc(), {
-            productId: seedIds[fields.productCode], ...fields,
-            createdBy: currentUser.uid,
-            createdAt: new Date(baseTime + seq * 60000),
-            updatedAt: serverTimestamp()
-          });
-        }
-        for (const [code, photoPath] of Object.entries(SEED_PHOTOS)) {
-          const response = await fetch(photoPath);
-          if (!response.ok) throw new Error(`示範相片載入失敗：${code}`);
-          const bytes = new Uint8Array(await response.arrayBuffer());
-          batch.set(db.collection('photos').doc(`photo-${seedIds[code]}`), {
-            productId: seedIds[code], productCode: code,
-            bytes: firebase.firestore.Blob.fromUint8Array(bytes),
-            mime: 'image/jpeg',
-            width: 495, height: 660,
-            version: 1,
-            updatedBy: currentUser.uid,
-            updatedAt: serverTimestamp()
-          });
-        }
-        batch.set(db.collection('summaryShards').doc(shardId), {
-          items, updatedAt: serverTimestamp()
-        });
-        await batch.commit();
-        rememberParties(transactions.map(tx => tx.party));
-        await loadSummaries();
-      });
-      render();
-      showToast('示範數據已匯入。');
-    } catch (error) {
-      alert(friendlyError(error));
-    }
-  }
-
-  els.seedBtn.addEventListener('click', seedDemoData);
-  els.seedDismissBtn.addEventListener('click', () => {
-    sessionStorage.setItem('inventory.seedDismissed', '1');
-    els.seedBanner.hidden = true;
-  });
 
   /* ---------- 用戶管理（管理員） ---------- */
 
@@ -4353,7 +4317,7 @@ if (typeof document !== 'undefined') {
 
   /* ---------- 清空重置：舊格式唔遷移，成批清走（管理員） ----------
    * 刪 products / transactions / photos / summaryShards，保留 users。
-   * 強制先下載備份 zip，兼要打「清空」確認。清完可以 seed 示範數據。 */
+   * 強制先下載備份 zip，兼要打「清空」確認。清完由空白開始。 */
   async function resetAllData() {
     if (!isAdmin()) return;
     try {
@@ -4365,7 +4329,7 @@ if (typeof document !== 'undefined') {
       let backupDone = false;
       openModal('清空全部存貨數據', `
         <p>將會刪除：貨品 <strong>${counts.products}</strong> 件、交易 <strong>${counts.transactions}</strong> 筆、相片 <strong>${counts.photos}</strong> 張、摘要 ${counts.summaryShards} 包。<strong>用戶帳號會保留。</strong></p>
-        <p>舊格式數據唔會遷移去 internal ID 新格式；清空後可以匯入示範數據，或者由空白開始。呢個動作冇得復原（除非用備份還原）。</p>
+        <p>舊格式數據唔會遷移去 internal ID 新格式；清空後由空白開始入真貨。呢個動作冇得復原（除非用備份還原）。</p>
         <div class="import-backup" role="alert">
           <strong>⛔ 清空前必須先下載備份</strong>
           <p>下載目前數據嘅備份 zip 先可以清空。</p>
@@ -4412,13 +4376,115 @@ if (typeof document !== 'undefined') {
           });
           closeModal();
           detail = null;
-          sessionStorage.removeItem('inventory.seedDismissed');
           await loadSummaries();
           render();
-          els.resetStatus.textContent = '✓ 已清空全部存貨數據（用戶保留）。可以返清單匯入示範數據，或者由空白開始。';
+          els.resetStatus.textContent = '✓ 已清空全部存貨數據（用戶保留）。可以返清單由空白開始入真貨。';
           showToast('已清空全部存貨數據。');
         } catch (error) {
           showFormError(`清空中途失敗，可以再撳一次繼續：${friendlyError(error)}`);
+          event.target.disabled = false;
+        }
+      });
+    } catch (error) {
+      alert(friendlyError(error));
+    }
+  }
+
+
+  /* ---------- 移除示範資料（管理員）：只刪示範項目，真貨唔郁 ----------
+   * 認編號＋品名完全吻合 SEED_PRODUCTS；預覽列清單＋非示範交易警告，
+   * 強制下載備份＋勾選確認先軟刪除（active:false、摘要移除、交易保留）。 */
+  async function removeDemoData() {
+    if (!isAdmin()) return;
+    try {
+      const found = await withLoading('檢查示範資料中…', async () => {
+        const [products, txSnap] = await Promise.all([
+          loadAllProducts(), db.collection('transactions').get()
+        ]);
+        const transactions = [];
+        txSnap.forEach(doc => transactions.push({ id: doc.id, ...(doc.data() || {}) }));
+        return findDemoProducts(products, transactions);
+      });
+      if (!found.length) {
+        els.removeDemoStatus.textContent = '搵唔到示範資料（C001–C013 編號＋品名吻合嘅項目），唔使移除。';
+        showToast('冇示範資料要移除。');
+        return;
+      }
+      const warnCount = found.filter(f => f.warnings.length).length;
+      let backupDone = false;
+      openModal('移除示範資料', `
+        <p>搵到 <strong>${found.length}</strong> 件示範貨品會被移除（清單消失，交易記錄保留喺資料庫）。另外開嘅真貨項目唔會郁。</p>
+        ${warnCount ? `<div class="import-warning" role="alert"><strong>⚠ ${warnCount} 件有改動痕跡</strong><p>下面標咗警告嗰啲可能入過真交易或者改過資料，請逐件核對先確認。</p></div>` : ''}
+        <div class="table-wrap"><table>
+          <thead><tr><th>編號</th><th>品名</th><th>結存</th><th>交易</th><th>警告</th></tr></thead>
+          <tbody>${found.map(f => `<tr>
+            <td>${escapeHtml(f.product.code)}</td><td>${escapeHtml(f.product.name)}</td>
+            <td>${fmt(f.product.balance || 0)}</td><td>${f.txCount} 筆</td>
+            <td>${f.warnings.length ? '⚠ ' + escapeHtml(f.warnings.join('；')) : '—'}</td></tr>`).join('')}
+          </tbody></table></div>
+        <div class="import-backup" role="alert">
+          <strong>⛔ 移除前必須先下載備份</strong>
+          <p>下載目前數據嘅備份 zip 先可以移除。</p>
+          <button type="button" class="btn btn-primary" id="removeDemoBackupBtn">⬇ 下載備份 zip</button>
+          <p class="import-backup-status" id="removeDemoBackupStatus">未下載備份，移除掣暫時唔俾撳。</p>
+        </div>
+        <label class="import-confirm-check">
+          <input type="checkbox" id="removeDemoCheck">
+          <span>我已核對上面 ${found.length} 件係示範貨品，確認移除</span>
+        </label>
+        <div class="form-error" id="formError"></div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>
+          <button type="button" class="btn btn-primary" id="removeDemoApplyBtn" disabled>移除 ${found.length} 件示範貨品</button>
+        </div>`);
+      const refresh = () => {
+        $('#removeDemoApplyBtn').disabled = !(backupDone && $('#removeDemoCheck').checked);
+      };
+      $('#removeDemoCheck').addEventListener('change', refresh);
+      $('#removeDemoBackupBtn').addEventListener('click', async event => {
+        event.target.disabled = true;
+        try {
+          await downloadImportBackup();
+          backupDone = true;
+          event.target.textContent = '✓ 已下載備份';
+          $('#removeDemoBackupStatus').textContent = '備份已下載，勾選核對後可以移除。';
+          refresh();
+        } catch (error) {
+          event.target.disabled = false;
+          showFormError(`備份下載失敗：${friendlyError(error)}`);
+        }
+      });
+      $('#removeDemoApplyBtn').addEventListener('click', async event => {
+        if (!backupDone || !$('#removeDemoCheck').checked) return;
+        event.target.disabled = true;
+        try {
+          await withLoading('移除示範資料中…', async () => {
+            const ops = [];
+            const shardFields = new Map();
+            for (const { product } of found) {
+              ops.push(batch => batch.update(db.collection('products').doc(product.id),
+                { active: false, updatedAt: serverTimestamp() }));
+              const shardId = product.shardId || summaries.get(product.id)?.shardId;
+              if (shardId) {
+                if (!shardFields.has(shardId)) shardFields.set(shardId, {});
+                shardFields.get(shardId)[`items.${product.id}`] =
+                  firebase.firestore.FieldValue.delete();
+              }
+            }
+            for (const [shardId, fields] of shardFields) {
+              ops.push(batch => batch.update(db.collection('summaryShards').doc(shardId),
+                { ...fields, updatedAt: serverTimestamp() }));
+            }
+            await commitOps(ops);
+          });
+          closeModal();
+          await loadSummaries();
+          render();
+          els.removeDemoStatus.textContent =
+            `✓ 已移除 ${found.length} 件示範貨品，真貨項目保留，交易記錄仍喺資料庫。`;
+          showToast(`已移除 ${found.length} 件示範貨品。`);
+        } catch (error) {
+          showFormError(`移除中途失敗，可以再撳一次繼續：${friendlyError(error)}`);
           event.target.disabled = false;
         }
       });
@@ -4954,6 +5020,7 @@ if (typeof document !== 'undefined') {
     if (file) handleBackupFile(file);
   });
   els.resetBtn.addEventListener('click', resetAllData);
+  els.removeDemoBtn.addEventListener('click', removeDemoData);
   els.legacyResetBtn.addEventListener('click', () => { location.hash = '#/backup'; });
   els.backupDownloadBtn.addEventListener('click', async () => {
     if (!isAdmin()) return;
