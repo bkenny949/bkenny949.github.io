@@ -989,7 +989,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.11';
+const APP_VERSION = 'v1.0.12';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -1009,6 +1009,13 @@ function roleFieldsForUiRole(uiRole) {
 }
 function uiRoleLabel(user) {
   return UI_ROLE_LABELS[uiRoleOf(user)];
+}
+// 盤點員閂頁／閂 tab 自動登出：tab flag 存 sessionStorage，refresh 仲喺度、
+// 閂 tab 就消失。重開頁面還原到登入狀態但冇 flag、又唔係啱啱喺呢頁登入，
+// 即係之前閂咗頁，要登出。其他角色唔受影響。
+function counterSessionDecision({ isCounter, hasTabFlag, justLoggedIn } = {}) {
+  if (!isCounter) return 'ignore';
+  return (hasTabFlag || justLoggedIn) ? 'keep' : 'sign-out';
 }
 const USERNAME_DOMAIN = 'inventory.bkennysite.app';
 const SHARD_CAPACITY = 500;
@@ -2195,7 +2202,7 @@ if (typeof module !== 'undefined' && module.exports) {
     PRINT_STATUS_LABELS, PRINT_SORT_LABELS, filterPrintItems, printCriteriaText, printTotals,
     isIosDevice, printPdfFilename, buildPdfFromJpegs,
     PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, PRODUCT_TEMPLATE_HEADERS, TX_TEMPLATE_HEADERS, BATCH_TEMPLATE_FILENAMES,
-    APP_VERSION,
+    APP_VERSION, counterSessionDecision,
     classifyCsvHeaders, classifyPasteHeader, validateCsvUpload, batchCsvRowsToImportRows, parseCsv, parseCsvNumber,
     decodeCsvBytes, normalizeCsvHeaderCell,
     normalizeProductCode, validProductCode, validProductId, makeProductId, OLD_PRODUCT_TEMPLATE_HEADERS,
@@ -2368,13 +2375,13 @@ if (typeof document !== 'undefined') {
     });
   }
 
-  function showLogin(note = '') {
+  function showLogin(note = '', showLogout = Boolean(note)) {
     closeDrawer();
     els.appView.hidden = true;
     els.loginView.hidden = false;
     els.loginNote.hidden = !note;
     els.loginNote.textContent = note;
-    els.loginLogoutBtn.hidden = !note;
+    els.loginLogoutBtn.hidden = !showLogout;
   }
 
   function showLoginError(message) {
@@ -2400,6 +2407,29 @@ if (typeof document !== 'undefined') {
     try { localStorage.setItem(COUNTER_USERS_KEY, JSON.stringify(list)); } catch { /* ignore */ }
   }
 
+  const COUNTER_TAB_KEY = 'inventory.counterTab.v1';
+  let justLoggedIn = false; // 啱啱喺呢頁撳登入（第一次登入嘅盤點員未有記錄都認到）
+  const hasCounterTabFlag = () => {
+    try { return sessionStorage.getItem(COUNTER_TAB_KEY) === '1'; } catch { return false; }
+  };
+  const setCounterTabFlag = () => {
+    try { sessionStorage.setItem(COUNTER_TAB_KEY, '1'); } catch { /* ignore */ }
+  };
+  const clearCounterTabFlag = () => {
+    try { sessionStorage.removeItem(COUNTER_TAB_KEY); } catch { /* ignore */ }
+  };
+  // 記得係盤點員就用 SESSION persistence：閂 tab／瀏覽器 auth 本身就消失；
+  // 其他用戶名登入還原 LOCAL，唔好俾之前盤點員嘅設定影響。第一次登入嘅
+  // 盤點員未有記錄、persistence 係 LOCAL，就靠上面 tab flag 喺重開時登出。
+  async function applyAuthPersistence(sessionOnly) {
+    try {
+      const persistence = firebase.auth.Auth && firebase.auth.Auth.Persistence;
+      if (persistence && auth.setPersistence) {
+        await auth.setPersistence(sessionOnly ? persistence.SESSION : persistence.LOCAL);
+      }
+    } catch { /* 設定失敗唔阻登入，tab flag 兜底 */ }
+  }
+
   els.loginForm.addEventListener('submit', async event => {
     event.preventDefault();
     showLoginError('');
@@ -2407,13 +2437,19 @@ if (typeof document !== 'undefined') {
     const password = els.loginPassword.value;
     if (!username || !password) return showLoginError('請輸入用戶名同密碼。');
     els.loginSubmitBtn.disabled = true;
-    if (rememberedCounterUsers().includes(username)) {
+    const rememberedCounter = rememberedCounterUsers().includes(username);
+    justLoggedIn = true;
+    if (rememberedCounter) {
+      setCounterTabFlag();
       counterFullscreenTried = true;
       enterCounterFullscreen(true);
     }
     try {
+      await applyAuthPersistence(rememberedCounter);
       await signInWithGenerations(auth, username, password);
     } catch (error) {
+      justLoggedIn = false;
+      clearCounterTabFlag();
       if (document.fullscreenElement && document.exitFullscreen) {
         try { await document.exitFullscreen(); } catch { /* ignore */ }
       }
@@ -2428,6 +2464,9 @@ if (typeof document !== 'undefined') {
 
   els.adminLoginBtn.addEventListener('click', async () => {
     showLoginError('');
+    justLoggedIn = true;
+    clearCounterTabFlag();
+    applyAuthPersistence(false); // 唔 await，費事 popup 俾瀏覽器擋；Google 登入期間夠時間生效
     const provider = new firebase.auth.GoogleAuthProvider();
     try {
       await auth.signInWithPopup(provider);
@@ -2456,6 +2495,8 @@ if (typeof document !== 'undefined') {
     }
   }
   const doLogout = async () => {
+    justLoggedIn = false;
+    clearCounterTabFlag();
     counterFullscreenTried = false;
     counterStartDismissed = false;
     if (document.fullscreenElement && document.exitFullscreen) {
@@ -2489,6 +2530,7 @@ if (typeof document !== 'undefined') {
     counterStartDismissed = false;
     stocktake = loadStocktakeDraft();
     if (!user) {
+      clearCounterTabFlag();
       summaries.clear();
       showLogin();
       setLoading(false);
@@ -2511,6 +2553,20 @@ if (typeof document !== 'undefined') {
           username: data.username || '',
           email: data.email || user.email || ''
         };
+        rememberCounterUsername(profile.username, isCounter());
+        const sessionDecision = counterSessionDecision({
+          isCounter: isCounter(), hasTabFlag: hasCounterTabFlag(), justLoggedIn
+        });
+        justLoggedIn = false;
+        if (sessionDecision === 'sign-out') {
+          // 還原到登入但冇 tab flag：之前閂咗頁／tab，自動登出唔入系統。
+          profile = null;
+          clearCounterTabFlag();
+          showLogin('盤點員閂咗頁面已自動登出，請重新登入。', false);
+          try { await auth.signOut(); } catch { /* ignore */ }
+          return;
+        }
+        if (isCounter()) setCounterTabFlag(); else clearCounterTabFlag();
         els.loginView.hidden = true;
         els.appView.hidden = false;
         els.userChip.textContent = `${profile.username || profile.email} · ${uiRoleLabel(profile)}`;
@@ -2539,7 +2595,6 @@ if (typeof document !== 'undefined') {
         els.drawerListBtn.hidden = isPrintOnly() || isCounter();
         document.body.classList.toggle('print-only', isPrintOnly());
         document.body.classList.toggle('counter-only', isCounter());
-        rememberCounterUsername(profile.username, isCounter());
         if (isCounter()) {
           if (document.fullscreenElement) { counterFullscreenTried = true; counterStartDismissed = true; }
         } else if (document.fullscreenElement && document.exitFullscreen) {
