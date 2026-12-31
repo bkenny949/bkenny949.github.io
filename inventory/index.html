@@ -952,7 +952,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.8';
+const APP_VERSION = 'v1.0.9';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -2077,12 +2077,38 @@ function labelFontSizes(item) {
   return { code: round(code), name: round(name), unit: round(unit) };
 }
 
+function activeStocktakeItems(items) {
+  return (items || []).filter(x => x && x.active !== false);
+}
 function resolveStocktakeInput(items, raw) {
   const text = String(raw || '').trim();
   if (!text) return null;
-  return (items || []).find(x => x.id === text)
-    || (items || []).find(x => normalizeProductCode(x.code) === normalizeProductCode(text))
+  const active = activeStocktakeItems(items);
+  return active.find(x => x.id === text)
+    || active.find(x => normalizeProductCode(x.code) === normalizeProductCode(text))
     || null;
+}
+// 草稿入面可能有之後先刪除嘅貨：盤點一律當冇見過，唔計進度/結果。
+function pruneStocktakeDraft(draft, items) {
+  const activeIds = new Set(activeStocktakeItems(items).map(x => x.id));
+  // 已刪除但盤點員登記咗實數嘅貨要留低（標明已刪除），唔好清走；
+  // 其他唔喺現行清單又冇登記過嘅殘留先清。
+  const deletedItems = {};
+  for (const [id, item] of Object.entries((draft && draft.deletedItems) || {})) {
+    if (!activeIds.has(id) && item) deletedItems[id] = { ...item, id, active: false };
+  }
+  const ids = new Set([...activeIds, ...Object.keys(deletedItems)]);
+  const counts = {}, countedAt = {};
+  for (const [id, qty] of Object.entries((draft && draft.counts) || {})) {
+    if (ids.has(id)) counts[id] = qty;
+  }
+  for (const [id, at] of Object.entries((draft && draft.countedAt) || {})) {
+    if (ids.has(id)) countedAt[id] = at;
+  }
+  return { counts, countedAt, deletedItems,
+    currentId: '', qty: 0,
+    lastId: ids.has(draft && draft.lastId) ? draft.lastId : '',
+    recordId: (draft && draft.recordId) || '', notes: (draft && draft.notes) || '' };
 }
 function mergeStocktakeCount(existing, qty, mode) {
   const q = Math.max(0, Number(qty) || 0);
@@ -2090,22 +2116,33 @@ function mergeStocktakeCount(existing, qty, mode) {
   return q;
 }
 function stocktakePlan(items, counts) {
+  const active = activeStocktakeItems(items);
+  const activeIds = new Set(active.map(x => x.id));
+  // 已刪除貨唔入總數/未盤點，但登記咗實數就要出返喺結果（標明已刪除，
+  // 唔出調整交易，入帳時跳過）。
+  const deletedCounted = (items || []).filter(x => x && x.active === false
+    && Object.prototype.hasOwnProperty.call(counts || {}, x.id));
   const rows = [], uncounted = [], errors = [];
-  for (const item of [...(items || [])].sort((a,b)=>String(a.code).localeCompare(String(b.code)))) {
+  for (const item of [...active, ...deletedCounted]
+      .sort((a,b)=>String(a.code).localeCompare(String(b.code)))) {
     if (!Object.prototype.hasOwnProperty.call(counts || {}, item.id)) { uncounted.push(item); continue; }
+    const deleted = !activeIds.has(item.id);
     const actual = Number(counts[item.id]);
     const system = Number(item.balance) || 0;
     const reserved = Number(item.reserved) || 0;
     const delta = actual - system;
     const error = !Number.isFinite(actual) || actual < 0 ? '實數唔可以係負數'
-      : reserved > actual ? `留貨 ${reserved} 多過實數 ${actual}，可用數量會變負數` : '';
-    if (error) errors.push({ item, actual, system, reserved, delta, error });
-    rows.push({ item, actual, system, reserved, delta, error,
-      adjustment: delta === 0 ? null : { type: delta > 0 ? 'in' : 'out', qty: Math.abs(delta), note: '盤點調整（QR盤點）' } });
+      : !deleted && reserved > actual ? `留貨 ${reserved} 多過實數 ${actual}，可用數量會變負數` : '';
+    if (error) errors.push({ item, actual, system, reserved, delta, error, deleted });
+    rows.push({ item, actual, system, reserved, delta, error, deleted,
+      adjustment: deleted || delta === 0 ? null
+        : { type: delta > 0 ? 'in' : 'out', qty: Math.abs(delta), note: '盤點調整（QR盤點）' } });
   }
   return { rows, uncounted, errors,
-    changed: rows.filter(r => r.delta !== 0),
-    counted: rows.length, total: (items || []).length };
+    changed: rows.filter(r => !r.deleted && r.delta !== 0),
+    counted: rows.filter(r => !r.deleted).length,
+    countedDeleted: rows.filter(r => r.deleted).length,
+    total: active.length };
 }
 
 
@@ -2129,7 +2166,7 @@ if (typeof module !== 'undefined' && module.exports) {
     parseTsvPaste, nextProductCode, batchProductRowsToCsvRows,
     resolveBatchProduct, planBatchTransactions, productTemplateRows, transactionTemplateRows,
     crc32, buildZip, parseZip, unzipEntry, backupZipFilename,
-    LABELS_PER_PAGE, expandLabelSelection, labelPages, labelFontSizes, resolveStocktakeInput, mergeStocktakeCount, stocktakePlan
+    LABELS_PER_PAGE, expandLabelSelection, labelPages, labelFontSizes, activeStocktakeItems, resolveStocktakeInput, pruneStocktakeDraft, mergeStocktakeCount, stocktakePlan
   };
 }
 
@@ -2354,6 +2391,7 @@ if (typeof document !== 'undefined') {
     labelPreviewData = null;
     stopStocktakeCamera();
     document.body.classList.remove('print-preview-active', 'label-preview-active', 'stocktake-active');
+    stocktake = loadStocktakeDraft();
     if (!user) {
       summaries.clear();
       showLogin();
@@ -4181,19 +4219,27 @@ if (typeof document !== 'undefined') {
   }
 
   /* ---------- 盤點模式（管理員／可編輯；blind 參數預留俾盤點員） ---------- */
+  // 草稿按用戶分開存：同一部機換人登入（尤其盤點員）唔會見到上一手
+  // 盤點緊嘅貨/實數；而且永遠唔還原「選中緊邊件」，入頁一律空白等掃描。
+  function stocktakeDraftKey() {
+    return currentUser && currentUser.uid ? `inventory.stocktake.v1.${currentUser.uid}` : null;
+  }
   function loadStocktakeDraft() {
+    const key = stocktakeDraftKey();
     try {
-      const raw = JSON.parse(localStorage.getItem('inventory.stocktake.v1') || 'null');
+      const raw = key ? JSON.parse(localStorage.getItem(key) || 'null') : null;
       if (raw && typeof raw === 'object') {
-        return { counts: raw.counts || {}, currentId: raw.currentId || '',
-          qty: Number(raw.qty) || 0, lastId: raw.lastId || '',
-          recordId: raw.recordId || '', notes: raw.notes || '', countedAt: raw.countedAt || {} };
+        return { counts: raw.counts || {}, currentId: '', qty: 0,
+          lastId: raw.lastId || '', recordId: raw.recordId || '', deletedItems: raw.deletedItems || {},
+          notes: raw.notes || '', countedAt: raw.countedAt || {} };
       }
     } catch { /* ignore */ }
-    return { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {} };
+    return { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {}, deletedItems: {} };
   }
   function saveStocktakeDraft() {
-    try { localStorage.setItem('inventory.stocktake.v1', JSON.stringify(stocktake)); } catch { /* ignore */ }
+    const key = stocktakeDraftKey();
+    if (!key) return;
+    try { localStorage.setItem(key, JSON.stringify({ ...stocktake, currentId: '', qty: 0 })); } catch { /* ignore */ }
   }
   function stopStocktakeCamera() {
     stocktakeScanning = false;
@@ -4205,11 +4251,30 @@ if (typeof document !== 'undefined') {
     const video = document.querySelector('#stocktakeVideo');
     if (video) video.srcObject = null;
   }
-  function stocktakeCurrent() { return summaries.get(stocktake.currentId) || null; }
+  function stocktakePool() {
+    const deleted = Object.values(stocktake.deletedItems || {})
+      .filter(x => x && !summaries.has(x.id));
+    return [...summaries.values(), ...deleted];
+  }
+  function stocktakeCurrent() {
+    return summaries.get(stocktake.currentId)
+      || (stocktake.deletedItems || {})[stocktake.currentId] || null;
+  }
 
   function renderStocktake(options = {}) {
-    const blind = options.blind === true; // 盤點員盲數：唔顯示系統結存／差異（權限待定）
-    const plan = stocktakePlan([...summaries.values()], stocktake.counts);
+    const blind = options.blind === true; // 盤點員盲數：唔顯示系統結存／差異
+    // 已刪除貨唔入進度/未盤點/最近/結果；草稿殘留一併清走。
+    const keepCurrent = stocktake.currentId, keepQty = stocktake.qty;
+    const pruned = pruneStocktakeDraft(stocktake, [...summaries.values()]);
+    const keepKnown = summaries.has(keepCurrent) || Boolean(pruned.deletedItems[keepCurrent]);
+    if (JSON.stringify(pruned.counts) !== JSON.stringify(stocktake.counts)
+        || pruned.lastId !== stocktake.lastId
+        || JSON.stringify(pruned.deletedItems) !== JSON.stringify(stocktake.deletedItems || {})) {
+      stocktake = { ...pruned, currentId: keepKnown ? keepCurrent : '',
+        qty: keepKnown ? keepQty : 0 };
+      saveStocktakeDraft();
+    }
+    const plan = stocktakePlan(stocktakePool(), stocktake.counts);
     const current = stocktakeCurrent();
     const diff = current ? stocktake.qty - (current.balance || 0) : 0;
     els.stocktakeView.innerHTML = `
@@ -4234,7 +4299,7 @@ if (typeof document !== 'undefined') {
         </div>
         ${current ? `
         <div class="stocktake-item">
-          <div><div class="stocktake-code">${escapeHtml(current.code)}</div>
+          <div><div class="stocktake-code">${escapeHtml(current.code)}${current.active === false ? ' <span class="warn">已刪除</span>' : ''}</div>
             <div class="stocktake-name">${escapeHtml(current.name)}</div>
             <div class="stocktake-unit">${escapeHtml(current.unit || '')}</div></div>
           ${blind ? '' : `<div class="stocktake-sys"><span>系統結存</span><strong>${fmt(current.balance)}</strong>
@@ -4249,13 +4314,13 @@ if (typeof document !== 'undefined') {
           <button type="button" class="stocktake-qty-btn plus" id="stocktakePlus" aria-label="加一">＋</button>
         </div>
         <button type="button" class="stocktake-confirm" id="stocktakeConfirm">確認，掃下一件</button>`
-        : '<p class="backup-note stocktake-empty">掃 QR 或者手打編號，認到貨之後喺度入實數。</p>'}
-        ${stocktake.lastId && summaries.get(stocktake.lastId) ? `<p class="stocktake-recent">上一件：<b>${escapeHtml(summaries.get(stocktake.lastId).code)} ${escapeHtml(summaries.get(stocktake.lastId).name)} ✓ 實數 ${fmt(stocktake.counts[stocktake.lastId])}</b></p>` : ''}
+        : '<p class="backup-note stocktake-empty">未揀貨：先掃 QR label，或者手打編號搜尋，認到貨先入實數。</p>'}
+        ${stocktake.lastId && stocktakePool().find(x => x.id === stocktake.lastId) ? (() => { const last = stocktakePool().find(x => x.id === stocktake.lastId); return `<p class="stocktake-recent">上一件：<b>${escapeHtml(last.code)} ${escapeHtml(last.name)}${last.active === false ? '（已刪除）' : ''} ✓ 實數 ${fmt(stocktake.counts[stocktake.lastId])}</b></p>`; })() : ''}
         <article class="detail-card stocktake-summary">
           <h3>盤點結果</h3>
-          ${blind ? `<p>已盤點 ${plan.counted} 件，未盤點 ${plan.uncounted.length} 件。</p>`
+          ${blind ? `<p>已盤點 ${plan.counted} 件，未盤點 ${plan.uncounted.length} 件。${plan.countedDeleted ? `另有已刪除貨 ${plan.countedDeleted} 件已登記實數。` : ''}</p>`
             : plan.rows.length ? `<div class="table-wrap"><table><thead><tr><th>編號</th><th>品名</th><th>系統</th><th>實數</th><th>差異</th></tr></thead>
-              <tbody>${plan.rows.map(r => `<tr><td>${escapeHtml(r.item.code)}</td><td>${escapeHtml(r.item.name)}</td>
+              <tbody>${plan.rows.map(r => `<tr><td>${escapeHtml(r.item.code)}${r.deleted ? ' <span class="warn">已刪除</span>' : ''}</td><td>${escapeHtml(r.item.name)}</td>
                 <td>${fmt(r.system)}</td><td>${fmt(r.actual)}</td>
                 <td class="${r.error ? 'stocktake-error' : ''}">${r.delta > 0 ? '+' : ''}${fmt(r.delta)}${r.error ? ` ⚠ ${escapeHtml(r.error)}` : ''}</td></tr>`).join('')}</tbody></table></div>`
             : '<p>未盤點任何貨品。</p>'}
@@ -4264,8 +4329,8 @@ if (typeof document !== 'undefined') {
             <textarea id="stocktakeNotes" rows="2" maxlength="300" placeholder="可留空">${escapeHtml(stocktake.notes || '')}</textarea></div>
           <div class="batch-actions">
             <button type="button" class="btn btn-ghost" id="stocktakeClear">清除今次盤點</button>
-            <button type="button" class="btn btn-ghost" id="stocktakeSaveDraft" ${plan.counted ? '' : 'disabled'}>儲存草稿</button>
-            <button type="button" class="btn btn-primary" id="stocktakeSubmit" ${plan.counted && (blind || !plan.errors.length) ? '' : 'disabled'}>提交盤點</button>
+            <button type="button" class="btn btn-ghost" id="stocktakeSaveDraft" ${plan.rows.length ? '' : 'disabled'}>儲存草稿</button>
+            <button type="button" class="btn btn-primary" id="stocktakeSubmit" ${plan.rows.length && (blind || !plan.errors.length) ? '' : 'disabled'}>提交盤點</button>
           </div>
           ${plan.errors.length && !blind ? '<p class="form-error show">有項目留貨多過實數，要改返實數或者先處理留貨，先提交得。</p>' : ''}
           <p class="backup-note" id="stocktakeRecordStatus">${stocktake.recordId ? `草稿記錄：${escapeHtml(stocktake.recordId)}` : '未儲存草稿記錄'}</p>
@@ -4276,10 +4341,13 @@ if (typeof document !== 'undefined') {
         </article>
       </div>`;
     $('#stocktakeCameraBtn').addEventListener('click', () => startStocktakeCamera(blind));
-    const manual = () => {
-      const item = resolveStocktakeInput([...summaries.values()], $('#stocktakeManual').value);
-      if (!item) { alert('認唔到呢件貨，請檢查編號。'); return; }
-      selectStocktakeItem(item, blind);
+    const manual = async () => {
+      const raw = $('#stocktakeManual').value;
+      const item = resolveStocktakeInput([...summaries.values()], raw);
+      if (item) { selectStocktakeItem(item, blind); return; }
+      const deleted = await findDeletedStocktakeItem(raw);
+      if (deleted) { selectStocktakeItem(deleted, blind); return; }
+      alert('認唔到呢件貨，請檢查編號。');
     };
     $('#stocktakeManualBtn').addEventListener('click', manual);
     $('#stocktakeManual').addEventListener('keydown', e => { if (e.key === 'Enter') manual(); });
@@ -4312,7 +4380,7 @@ if (typeof document !== 'undefined') {
     $('#stocktakeClear').addEventListener('click', async () => {
       if (!confirm('確定清除今次盤點草稿？未提交嘅實數會冇晒。')) return;
       const recordId = stocktake.recordId;
-      stocktake = { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {} };
+      stocktake = { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {}, deletedItems: {} };
       saveStocktakeDraft();
       if (recordId) {
         try { await db.collection('stocktakes').doc(recordId).delete(); } catch (error) { console.error(error); }
@@ -4330,7 +4398,7 @@ if (typeof document !== 'undefined') {
       if (!confirm('確定提交今次盤點？提交後唔可以再改，要管理員核對入帳或者拒絕。')) return;
       try {
         await withLoading('提交盤點中…', () => saveStocktakeRecord('submitted'));
-        stocktake = { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {} };
+        stocktake = { counts: {}, currentId: '', qty: 0, lastId: '', recordId: '', notes: '', countedAt: {}, deletedItems: {} };
         saveStocktakeDraft();
         renderStocktake(options);
         showToast('盤點已提交，等管理員核對。');
@@ -4339,7 +4407,40 @@ if (typeof document !== 'undefined') {
     loadStocktakeRecords(blind);
   }
 
+  // 掃到/打到已刪除貨：照登記實數，記錄標明已刪除，入帳時跳過唔復活。
+  // 現行貨已由 summaries 認到，唔會行到呢度；編號俾新貨重用時新貨優先，
+  // 舊 label（舊 ID）就係已刪除嗰件。
+  async function findDeletedStocktakeItem(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return null;
+    try {
+      if (validProductId(text)) {
+        const snap = await db.collection('products').doc(text).get();
+        const data = snap.exists && snap.data();
+        return data && data.active === false ? { ...data, id: text } : null;
+      }
+      const snap = await db.collection('products')
+        .where('code', '==', normalizeProductCode(text)).get();
+      let found = null;
+      snap.forEach(doc => {
+        const data = doc.data();
+        if (!found && data && data.active === false) found = { ...data, id: data.id || doc.id };
+      });
+      return found;
+    } catch (error) { console.error(error); return null; }
+  }
+
   function selectStocktakeItem(item, blind = false) {
+    if (!item) return;
+    if (item.active === false) {
+      stocktake.deletedItems = stocktake.deletedItems || {};
+      stocktake.deletedItems[item.id] = {
+        id: item.id, code: item.code || '', name: item.name || '',
+        unit: item.unit || '', balance: item.balance || 0,
+        reserved: item.reserved || 0, active: false
+      };
+      showToast('呢件貨已刪除，照登記實數，記錄會標明已刪除。');
+    }
     const existing = stocktake.counts[item.id];
     if (existing !== undefined && stocktake.currentId !== item.id) {
       openModal('呢件已經盤點過', `
@@ -4388,6 +4489,7 @@ if (typeof document !== 'undefined') {
       const detector = 'BarcodeDetector' in window
         ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
       if (!detector) await loadJsQr();
+      let lastUnknownRaw = '';
       const canvas = $('#stocktakeCanvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       const tick = async () => {
@@ -4411,7 +4513,16 @@ if (typeof document !== 'undefined') {
               selectStocktakeItem(item, blind);
               return;
             }
-            hint.textContent = '掃到 QR，但認唔到係邊件貨。';
+            if (raw !== lastUnknownRaw) {
+              lastUnknownRaw = raw;
+              const deleted = await findDeletedStocktakeItem(raw);
+              if (deleted) {
+                stopStocktakeCamera();
+                selectStocktakeItem(deleted, blind);
+                return;
+              }
+              hint.textContent = '掃到 QR，但認唔到係邊件貨。';
+            }
           }
         } catch (error) { console.error(error); }
         stocktakeScanTimer = setTimeout(tick, 180);
@@ -4426,10 +4537,14 @@ if (typeof document !== 'undefined') {
   const STOCKTAKE_STATUS_LABELS = { draft: '草稿', submitted: '已提交', applied: '已入帳', rejected: '已拒絕' };
   let stocktakeRecordsCache = new Map();
   function stocktakeItemsSnapshot(includeSystem) {
-    return Object.entries(stocktake.counts).map(([id, actualQty]) => {
-      const item = summaries.get(id) || {};
+    const pool = new Map(stocktakePool().map(x => [x.id, x]));
+    return Object.entries(stocktake.counts)
+      .filter(([id]) => pool.has(id))
+      .map(([id, actualQty]) => {
+      const item = pool.get(id) || {};
       return {
         productId: id, code: item.code || '', name: item.name || '', unit: item.unit || '',
+        ...(item.active === false ? { deleted: true } : {}),
         actualQty: Number(actualQty) || 0,
         ...(includeSystem ? { systemQtyAtSubmit: Number(item.balance) || 0 } : {}),
         countedAt: (stocktake.countedAt || {})[id] || new Date().toISOString()
@@ -4438,8 +4553,8 @@ if (typeof document !== 'undefined') {
   }
   async function saveStocktakeRecord(status) {
     if (!canStocktake()) throw new Error('你嘅角色唔可以盤點。');
-    if (!Object.keys(stocktake.counts).length) throw new Error('未盤點任何貨品。');
     const items = stocktakeItemsSnapshot(status === 'submitted');
+    if (!items.length) throw new Error('未盤點任何貨品。');
     if (!stocktake.recordId) {
       const ref = db.collection('stocktakes').doc();
       stocktake.recordId = ref.id;
@@ -4478,10 +4593,11 @@ if (typeof document !== 'undefined') {
       records.sort((a, b) => String(b.submittedAt || b.startedAt || '').localeCompare(String(a.submittedAt || a.startedAt || '')));
       stocktakeRecordsCache = new Map(records.map(r => [r.id, r]));
       if (!document.body.contains(el)) return;
+      const visibleItems = r => r.items || [];
       el.innerHTML = records.length ? `<div class="table-wrap"><table>
         <thead><tr><th>狀態</th><th>盤點員</th><th>件數</th><th>提交／開始</th><th></th></tr></thead>
         <tbody>${records.map(r => `<tr><td>${escapeHtml(STOCKTAKE_STATUS_LABELS[r.status] || r.status)}</td>
-          <td>${escapeHtml(r.counterUsername || '')}</td><td>${(r.items || []).length}</td>
+          <td>${escapeHtml(r.counterUsername || '')}</td><td>${visibleItems(r).length}</td>
           <td>${escapeHtml(stocktakeTimeText(r.submittedAt || r.startedAt))}</td>
           <td><button type="button" class="small-btn" data-stocktake-record="${escapeHtml(r.id)}">查看</button></td></tr>`).join('')}
         </tbody></table></div>` : '<p class="backup-note">未有盤點記錄。</p>';
@@ -4500,7 +4616,8 @@ if (typeof document !== 'undefined') {
       const current = summaries.get(item.productId);
       const system = item.systemQtyAtSubmit !== undefined ? item.systemQtyAtSubmit : (current ? current.balance : null);
       const delta = system === null || system === undefined ? null : item.actualQty - system;
-      return { ...item, system, delta };
+      return { ...item, system, delta,
+        deleted: item.deleted === true || !summaries.has(item.productId) };
     });
     openModal('盤點記錄', `
       <p>狀態：<strong>${escapeHtml(STOCKTAKE_STATUS_LABELS[record.status] || record.status)}</strong>
@@ -4511,8 +4628,9 @@ if (typeof document !== 'undefined') {
         ${record.rejectedAt ? `<br>拒絕：${escapeHtml(stocktakeTimeText(record.rejectedAt))}（${escapeHtml(record.rejectedBy || '')}）${record.rejectReason ? '：' + escapeHtml(record.rejectReason) : ''}` : ''}
       </p>
       ${record.notes ? `<p>備註：${escapeHtml(record.notes)}</p>` : ''}
+      ${rows.some(r => r.deleted) ? `<p class="warn">⚠ 有 ${rows.filter(r => r.deleted).length} 件已刪除貨：入帳會跳過，唔會復活或者改佢哋嘅數。</p>` : ''}
       <div class="table-wrap"><table><thead><tr><th>編號</th><th>品名</th>${showNumbers ? '<th>系統</th>' : ''}<th>實數</th>${showNumbers ? '<th>差異</th>' : ''}</tr></thead>
-      <tbody>${rows.map(r => `<tr><td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td>
+      <tbody>${rows.map(r => `<tr><td>${escapeHtml(r.code)}${r.deleted ? ' <span class="warn">已刪除</span>' : ''}</td><td>${escapeHtml(r.name)}</td>
         ${showNumbers ? `<td>${r.system === null || r.system === undefined ? '—' : fmt(r.system)}</td>` : ''}
         <td>${fmt(r.actualQty)}</td>
         ${showNumbers ? `<td>${r.delta === null ? '—' : (r.delta > 0 ? '+' : '') + fmt(r.delta)}</td>` : ''}</tr>`).join('')}
@@ -4528,10 +4646,12 @@ if (typeof document !== 'undefined') {
       applyBtn.disabled = true;
       try {
         const counts = Object.fromEntries((record.items || []).map(i => [i.productId, i.actualQty]));
-        await withLoading('盤點入帳中…', () => applyStocktake(counts, record));
+        const result = await withLoading('盤點入帳中…', () => applyStocktake(counts, record));
         closeModal();
         renderStocktake({ blind });
-        showToast('盤點記錄已入帳，結存已更新。');
+        showToast(result && result.skippedDeleted
+          ? `盤點記錄已入帳；${result.skippedDeleted} 件已刪除貨已跳過。`
+          : '盤點記錄已入帳，結存已更新。');
       } catch (error) { alert(friendlyError(error)); applyBtn.disabled = false; }
     });
     const rejectBtn = $('#stocktakeRejectBtn');
@@ -4552,6 +4672,7 @@ if (typeof document !== 'undefined') {
 
   async function applyStocktake(counts, record = null) {
     const entries = Object.entries(counts || {});
+    const skippedDeleted = entries.filter(([id]) => !summaries.has(id)).length;
     // 分批 transaction（每批最多 100 件），每批入面產品+摘要+交易一齊寫；
     // 最後一批連盤點記錄狀態一齊改 applied。
     for (let start = 0; start < entries.length; start += 100) {
@@ -4610,7 +4731,7 @@ if (typeof document !== 'undefined') {
       });
       for (const summary of updatedSummaries) summaries.set(summary.id, summary);
     }
-    if (record && !entries.length) throw new Error('盤點記錄冇項目。');
+    return { skippedDeleted };
   }
 
   /* ---------- CSV 匯出 ---------- */
