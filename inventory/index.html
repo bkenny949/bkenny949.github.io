@@ -290,6 +290,7 @@ tr:last-child td { border-bottom: 0; }
 
 /* ---- 正式版：登入 / 用戶管理 / 載入 ---- */
 .login-wrap {
+  position: relative;
   min-height: 100dvh; display: grid; place-items: center; padding: 20px;
   background-color: #EA7235;
   background-image: var(--tile-bg);
@@ -300,6 +301,12 @@ tr:last-child td { border-bottom: 0; }
 .login-card {
   width: min(400px, 100%); background: #FFFFFF; border: 1px solid var(--gold);
   border-radius: 24px; box-shadow: 0 24px 60px rgba(90, 40, 5, .35); padding: 34px 30px; text-align: center;
+}
+.login-version {
+  position: absolute; left: 14px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  margin: 0; padding: 3px 10px; border-radius: 999px;
+  background: rgba(255, 246, 236, .88); border: 1px solid var(--gold);
+  color: #7A5C48; font-size: 12px; font-weight: 700; letter-spacing: .04em;
 }
 .login-card h1 { margin: 0; font-size: 28px; }
 .login-sub { margin: 4px 0 22px; color: var(--muted); }
@@ -573,6 +580,7 @@ body.print-only .drawer-sep { display: none; }
       <p class="login-note" id="loginNote" hidden></p>
       <button type="button" class="text-btn" id="loginLogoutBtn" hidden>登出目前帳號</button>
     </div>
+    <p class="login-version" id="loginVersion" aria-label="版本"></p>
   </section>
 
   <div id="appView" hidden>
@@ -712,7 +720,7 @@ body.print-only .drawer-sep { display: none; }
             <p class="backup-note" id="resetStatus"></p>
           </div>
 
-          <p class="backup-note">⚠ 匯入同還原都會改數據，入之前預覽會列明新增／更新／錯誤，確認先真正寫入。Excel 改 CSV 記得另存為「CSV UTF-8」，唔係中文會亂碼。</p>
+          <p class="backup-note">⚠ 匯入同還原都會改數據，入之前預覽會列明新增／更新／錯誤，確認先真正寫入。Excel 改完 CSV 直接儲存就得（舊版 Excel 都得，系統會自動認編碼，唔使揀格式）。</p>
         </article>
       </section>
 
@@ -800,6 +808,10 @@ window.FIREBASE_CONFIG = {
  * - 相片：上載嗰陣先載入自架嘅 jSquash AVIF encoder（vendor/jsquash-avif/），
  *   長邊 1024、目標 ≤80KB、點都細過 1MiB，bytes 存入 photos/{photoId}。
  */
+
+// 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
+// 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
+const APP_VERSION = 'v1.0.0';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -1134,8 +1146,12 @@ const BATCH_TEMPLATE_FILENAMES = { products: '批量貨品範本.csv', transacti
 // 批量範本同匯出／匯入檔用表頭簽名分清，唔俾入錯門口：
 // 批量貨品品名行頭、欄名係期初結存／期初留貨、編號欄叫「貨品編號（可留空）」；批量交易冇交易ID。
 // 匯出貨品有貨品編號+存入總數；匯出交易有交易ID。
+// Big5（Excel 2010 香港版 ANSI 儲存）入面「／」decode 出嚟係 ∕ (U+2215)，
+// 同 UTF-8 嘅全形 ／ (U+FF0F) 唔同字；表頭比對前統一返，唔係認唔到範本。
+const normalizeCsvHeaderCell = h => String(h ?? '').trim().replace(/^\uFEFF/, '').replace(/\u2215/g, '／');
+
 function classifyCsvHeaders(headerRow, kind) {
-  const headers = (headerRow || []).map(h => String(h).trim().replace(/^\uFEFF/, ''));
+  const headers = (headerRow || []).map(normalizeCsvHeaderCell);
   const exact = expected => headers.length === expected.length
     && expected.every((h, i) => headers[i] === h);
   if (kind === 'products') {
@@ -1152,7 +1168,7 @@ function classifyCsvHeaders(headerRow, kind) {
 // Paste 入批量表：如果第一行係認得嘅表頭（Ctrl+A 連表頭 copy），啱 tab 就跳過，
 // 匯出檔／另一 tab 表頭就警告兼唔貼，避免成表錯位。
 function classifyPasteHeader(row, tab) {
-  const headers = (row || []).map(h => String(h).trim().replace(/^\uFEFF/, ''));
+  const headers = (row || []).map(normalizeCsvHeaderCell);
   while (headers.length && headers[headers.length - 1] === '') headers.pop();
   const exact = expected => headers.length === expected.length
     && expected.every((h, i) => headers[i] === h);
@@ -1253,9 +1269,59 @@ function parseCsv(text) {
   return rows.filter(r => r.some(cell => String(cell).trim() !== ''));
 }
 
+// CSV 編碼自動偵測：Office 2010 冇得揀「CSV UTF-8」，儲存出嚟係系統 ANSI
+// （香港 Big5、內地 GBK），所以上載唔可以要求 UTF-8。逐個編碼 decode，
+// 用表頭簽名評分揀啱嗰個：認得嘅表頭欄越多分越高，亂碼字（�）扣分。
+// Big5 bytes 用 GB18030 解、GBK bytes 用 Big5 解都會出到「似中文」嘅亂碼，
+// 但表頭唔會中，所以唔會靜靜雞入錯。回傳 { text, encoding, rows, recognized }，
+// 全部編碼都解唔出可信內容就回傳 null。
+const CSV_KNOWN_HEADER_SETS = [
+  PRODUCT_TEMPLATE_HEADERS, OLD_PRODUCT_TEMPLATE_HEADERS, TX_TEMPLATE_HEADERS,
+  PRODUCT_CSV_HEADERS, OLD_PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, OLD_TX_CSV_HEADERS
+];
+const CSV_KNOWN_HEADERS = new Set(CSV_KNOWN_HEADER_SETS.flat());
+
+function decodeCsvBytes(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (!data.length) return null;
+  const hasBom = data[0] === 0xEF && data[1] === 0xBB && data[2] === 0xBF;
+  // UTF-8 BOM 就一定係 UTF-8；冇 BOM 就三個都試，UTF-8 用 fatal 排除假陽性。
+  const candidates = hasBom ? ['utf-8'] : ['utf-8', 'big5', 'gb18030'];
+  let best = null;
+  for (const encoding of candidates) {
+    let text;
+    try {
+      text = new TextDecoder(encoding, { fatal: encoding === 'utf-8' }).decode(data);
+    } catch { continue; }
+    if (encoding === 'big5') text = text.replace(/\u2215/g, '／');
+    const rows = parseCsv(text);
+    const headers = (rows[0] || []).map(normalizeCsvHeaderCell);
+    const exactSet = CSV_KNOWN_HEADER_SETS.some(set =>
+      headers.length === set.length && set.every((h, i) => headers[i] === h));
+    const knownCount = headers.filter(h => CSV_KNOWN_HEADERS.has(h)).length;
+    const replacementCount = (text.match(/\uFFFD/g) || []).length;
+    const controlCount = (text.match(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u0080-\u009F]/g) || []).length;
+    // 錯編碼解出嚟嘅亂碼好多時落 private use 區，真 CSV 唔會用呢啲字。
+    const puaCount = (text.match(/[\uE000-\uF8FF]/g) || []).length;
+    const score = (exactSet ? 10000 : 0) + knownCount * 100
+      - replacementCount * 50 - controlCount * 100 - puaCount * 20;
+    const recognized = exactSet || knownCount >= 2;
+    if (!best || score > best.score) {
+      best = { text, encoding, rows, recognized, score, replacementCount, controlCount, puaCount };
+    }
+    if (exactSet && replacementCount === 0) break; // 表頭完全中，唔使再試
+  }
+  if (!best) return null;
+  // 認唔到表頭又成份亂碼：當壞檔，唔好俾佢入到計劃嗰步先爆。
+  if (!best.recognized
+    && (best.replacementCount > 0 || best.controlCount > 0 || best.puaCount > 2)) return null;
+  const { score, replacementCount, controlCount, puaCount, ...result } = best;
+  return result;
+}
+
 function csvHeaderIndex(headerRow, required) {
   const index = {};
-  (headerRow || []).forEach((cell, i) => { index[String(cell).trim()] = i; });
+  (headerRow || []).forEach((cell, i) => { index[normalizeCsvHeaderCell(cell)] = i; });
   const missing = required.filter(h => !(h in index));
   return { index, missing };
 }
@@ -1851,7 +1917,9 @@ if (typeof module !== 'undefined' && module.exports) {
     PRINT_STATUS_LABELS, PRINT_SORT_LABELS, filterPrintItems, printCriteriaText, printTotals,
     isIosDevice, printPdfFilename, buildPdfFromJpegs,
     PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, PRODUCT_TEMPLATE_HEADERS, TX_TEMPLATE_HEADERS, BATCH_TEMPLATE_FILENAMES,
+    APP_VERSION,
     classifyCsvHeaders, classifyPasteHeader, validateCsvUpload, batchCsvRowsToImportRows, parseCsv, parseCsvNumber,
+    decodeCsvBytes, normalizeCsvHeaderCell,
     normalizeProductCode, validProductCode, validProductId, makeProductId, OLD_PRODUCT_TEMPLATE_HEADERS,
     planProductImport, planTransactionImport, txSignature,
     parseTsvPaste, nextProductCode, batchProductRowsToCsvRows,
@@ -1871,6 +1939,7 @@ if (typeof document !== 'undefined') {
     loginPassword: $('#loginPassword'), loginError: $('#loginError'),
     loginSubmitBtn: $('#loginSubmitBtn'), adminLoginBtn: $('#adminLoginBtn'),
     loginNote: $('#loginNote'), loginLogoutBtn: $('#loginLogoutBtn'),
+    loginVersion: $('#loginVersion'),
     userChip: $('#userChip'), usersBtn: $('#usersBtn'), addProductBtn: $('#addProductBtn'),
     drawerOpenBtn: $('#drawerOpenBtn'), drawerCloseBtn: $('#drawerCloseBtn'),
     sideDrawer: $('#sideDrawer'), drawerBackdrop: $('#drawerBackdrop'),
@@ -1903,6 +1972,7 @@ if (typeof document !== 'undefined') {
     partyList: $('#partyList'), toast: $('#toast'),
     loadingOverlay: $('#loadingOverlay'), loadingText: $('#loadingText')
   };
+  if (els.loginVersion) els.loginVersion.textContent = APP_VERSION;
 
   if (typeof firebase === 'undefined' || !window.FIREBASE_CONFIG) {
     els.loadingOverlay.hidden = true;
@@ -3732,18 +3802,14 @@ if (typeof document !== 'undefined') {
         alert('請揀 CSV 檔案（.csv）。範本可以喺批量輸入頁下載，填完再上載。');
         return;
       }
-      let text;
-      try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
-      } catch {
-        alert('檔案編碼唔啱，唔係 UTF-8，中文會變亂碼。請喺 Excel 另存為「CSV UTF-8」再上載。');
+      // Office 2010 存 CSV 冇得揀 UTF-8（出 Big5/GBK），系統自動認編碼，
+      // 用戶喺 Excel 直接儲存 CSV 就得，唔使另存做任何格式。
+      const decoded = decodeCsvBytes(new Uint8Array(await file.arrayBuffer()));
+      if (!decoded) {
+        alert('讀唔到呢份 CSV，內容似係損壞或者唔係 CSV 檔案。請喺 Excel 直接儲存做 CSV 再上載。');
         return;
       }
-      if ((text.match(/\uFFFD/g) || []).length > 5) {
-        alert('檔案編碼唔啱，中文變咗亂碼。請喺 Excel 另存為「CSV UTF-8」再上載。');
-        return;
-      }
-      const rows = parseCsv(text);
+      const rows = decoded.rows;
       if (!rows.length) {
         alert('CSV 係空嘅，冇表頭同紀錄。請用批量輸入頁下載嘅範本填好再上載。');
         return;
@@ -4033,8 +4099,15 @@ if (typeof document !== 'undefined') {
           throw new Error('備份 zip 入面要有 products.csv 同 transactions.csv，呢個檔案唔似系統備份。');
         }
         const dec = new TextDecoder();
-        const productRows = parseCsv(dec.decode(await unzipEntry(byName.get('products.csv'))));
-        const txRows = parseCsv(dec.decode(await unzipEntry(byName.get('transactions.csv'))));
+        // 備份 zip 入面嘅 CSV 本身係 UTF-8，但如果有人解壓用舊 Excel 改完再 zip 返，
+        // 就會變 Big5/GBK，所以同上載一樣自動認編碼。
+        const productDecoded = decodeCsvBytes(await unzipEntry(byName.get('products.csv')));
+        const txDecoded = decodeCsvBytes(await unzipEntry(byName.get('transactions.csv')));
+        if (!productDecoded || !txDecoded) {
+          throw new Error('備份 zip 入面嘅 CSV 讀唔到，檔案可能損壞。');
+        }
+        const productRows = productDecoded.rows;
+        const txRows = txDecoded.rows;
         let meta = null;
         if (byName.has('meta.json')) {
           try { meta = JSON.parse(dec.decode(await unzipEntry(byName.get('meta.json')))); } catch { meta = null; }
