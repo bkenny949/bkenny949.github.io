@@ -473,6 +473,39 @@ body.print-only .drawer-sep { display: none; }
   }
 }
 
+/* ---- 批量輸入頁 ---- */
+.batch-card { padding: 22px; }
+.batch-card h2 { margin: 0 0 8px; font-size: 26px; }
+.batch-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 12px; }
+.batch-tab {
+  border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 999px; padding: 9px 16px; font-weight: 800;
+}
+.batch-tab.active { background: var(--green-dark); border-color: var(--green-dark); color: #fff; }
+.batch-header { margin-bottom: 12px; }
+.batch-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; margin-top: 10px; }
+.batch-table { min-width: 880px; }
+.batch-tx-table { min-width: 640px; }
+.batch-preview-table { min-width: 560px; }
+.batch-table td { padding: 7px 8px; vertical-align: middle; }
+.batch-table input {
+  width: 100%; min-width: 92px; border: 1px solid var(--line); border-radius: 9px;
+  background: #fff; padding: 8px 9px; outline: none;
+}
+.batch-table input:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(22,101,52,.14); }
+.batch-actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 14px; }
+.batch-actions .btn-primary { margin-left: auto; }
+@media (max-width: 640px) {
+  .batch-card { padding: 16px; }
+  /* 表格喺電話橫向捲，唔跟全域 table 變卡片規則 */
+  .batch-table, .batch-table tbody, .batch-table tr, .batch-table td { display: revert; width: revert; }
+  .batch-table thead { display: revert; }
+  .batch-table tr { border: 0; border-radius: 0; margin-bottom: 0; padding: 0; }
+  .batch-table td { display: table-cell; text-align: left; border-bottom: 1px solid #eee7d8; }
+  .batch-table td::before { content: none; }
+  .batch-actions .btn-primary { margin-left: 0; flex: 1; }
+}
+
 </style>
 </head>
 <body>
@@ -517,6 +550,7 @@ body.print-only .drawer-sep { display: none; }
         <button class="btn btn-ghost" id="printBtn" type="button" hidden>列印清單</button>
         <button class="btn btn-ghost" id="exportTxBtn" type="button" hidden>匯出交易 CSV</button>
         <button class="btn btn-ghost" id="exportProductsBtn" type="button" hidden>匯出貨品 CSV</button>
+        <button class="btn btn-ghost" id="batchBtn" type="button" hidden>批量輸入</button>
         <button class="btn btn-ghost" id="backupBtn" type="button" hidden>備份／匯入</button>
         <button class="btn btn-primary" id="addProductBtn" type="button">＋ 新增貨品</button>
         <button class="btn btn-ghost" id="logoutBtn" type="button">登出</button>
@@ -542,6 +576,7 @@ body.print-only .drawer-sep { display: none; }
         <button type="button" class="drawer-item" data-drawer="print" id="drawerPrintBtn" hidden><span aria-hidden="true">🖨</span>列印清單</button>
         <button type="button" class="drawer-item" data-drawer="export-products" id="drawerExportProductsBtn" hidden><span aria-hidden="true">⬇</span>匯出貨品 CSV</button>
         <button type="button" class="drawer-item" data-drawer="export-tx" id="drawerExportTxBtn" hidden><span aria-hidden="true">⬇</span>匯出交易 CSV</button>
+        <button type="button" class="drawer-item" data-drawer="batch" id="drawerBatchBtn" hidden><span aria-hidden="true">▤</span>批量輸入</button>
         <button type="button" class="drawer-item" data-drawer="backup" id="drawerBackupBtn" hidden><span aria-hidden="true">♻</span>備份／匯入</button>
         <div class="drawer-sep" role="separator"></div>
         <button type="button" class="drawer-item" data-drawer="logout"><span aria-hidden="true">⎋</span>登出</button>
@@ -588,6 +623,9 @@ body.print-only .drawer-sep { display: none; }
 
       <section id="detailView" hidden></section>
       <section id="usersView" hidden></section>
+
+      <!-- 批量輸入頁：管理員／可編輯先入得，內容由 app.js render -->
+      <section id="batchView" hidden></section>
 
       <!-- 備份／匯入頁：管理員先入得 -->
       <section id="backupView" hidden>
@@ -673,6 +711,7 @@ body.print-only .drawer-sep { display: none; }
   <input id="csvInput" type="file" accept=".csv,text/csv" hidden>
   <input id="zipInput" type="file" accept=".zip,application/zip" hidden>
   <datalist id="partyList"></datalist>
+  <datalist id="batchProductList"></datalist>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -1225,6 +1264,165 @@ function planTransactionImport(rows, existingTx, productCodes) {
   return plan;
 }
 
+
+/* ---------------- 批量輸入（純邏輯） ----------------
+ * 批量貨品轉返做貨品 CSV 行，交俾 planProductImport 計劃（新貨期初、
+ * 舊貨更新、改結存警告同盤點調整全部重用，唔另寫一套）。
+ * 批量交易按一張單計劃：表頭日期／單號／供應商客戶／類型填一次，
+ * 逐行貨品＋數量，預覽按貨品聚合前後總數。 */
+
+// Excel copy 出嚟係 TSV：tab 分欄、換行分行。尾部空行唔計。
+function parseTsvPaste(text) {
+  return String(text ?? '').replace(/\r\n?/g, '\n').split('\n')
+    .map(line => line.split('\t').map(cell => cell.trim()))
+    .filter(row => row.some(cell => cell !== ''));
+}
+
+// 自動編號：跟現有編號 pattern（例如 C001-C013 就出 C014），
+// 揀出現最多嘅字母前綴，數字闊度跟最闊嗰個（最少 3 位），跳過已用編號。
+function nextProductCode(existingCodes, reservedCodes = []) {
+  const existing = [...(existingCodes || [])];
+  const used = new Set([...existing, ...(reservedCodes || [])]
+    .map(code => String(code).trim().toUpperCase()));
+  const byPrefix = new Map();
+  // pattern 跟現有編號；reserved（表格入面手打嘅）只用嚟跳過，唔推高序號。
+  for (const raw of existing) {
+    const code = String(raw).trim().toUpperCase();
+    const match = code.match(/^([A-Z]+)(\d+)$/);
+    if (!match) continue;
+    const entry = byPrefix.get(match[1]) || { count: 0, max: 0, width: 3 };
+    entry.count += 1;
+    entry.max = Math.max(entry.max, Number(match[2]));
+    entry.width = Math.max(entry.width, match[2].length);
+    byPrefix.set(match[1], entry);
+  }
+  let prefix = 'C';
+  let best = { count: 0, max: 0, width: 3 };
+  for (const [candidate, entry] of byPrefix) {
+    if (entry.count > best.count || (entry.count === best.count && entry.max > best.max)) {
+      prefix = candidate; best = entry;
+    }
+  }
+  let n = best.max + 1;
+  let code = prefix + String(n).padStart(best.width, '0');
+  while (used.has(code)) { n += 1; code = prefix + String(n).padStart(best.width, '0'); }
+  return code;
+}
+
+const batchProductRowBlank = row => !row || ['code', 'name', 'category', 'unit', 'balance', 'reserved']
+  .every(field => String(row[field] ?? '').trim() === '');
+
+// 批量貨品行 -> 貨品 CSV 行（連表頭）。編號留空自動編（寫返入 row.code 等用戶睇到）；
+// 新貨期初留空當 0；舊貨期初／分類／包裝留空即係保持現有，唔會誤改做 0。
+function batchProductRowsToCsvRows(rows, existing) {
+  const existingMap = existing instanceof Map ? existing : new Map((existing || []).map(s => [s.code, s]));
+  const filled = (rows || []).filter(row => !batchProductRowBlank(row));
+  const reserved = filled.map(row => String(row.code || '').trim().toUpperCase()).filter(Boolean);
+  for (const row of filled) {
+    if (!String(row.code || '').trim()) {
+      row.code = nextProductCode(existingMap.keys(), reserved);
+      reserved.push(row.code);
+    }
+  }
+  const csvRows = [[...PRODUCT_CSV_HEADERS]];
+  for (const row of filled) {
+    const code = String(row.code).trim().toUpperCase();
+    const current = existingMap.get(code);
+    const balanceText = String(row.balance ?? '').trim();
+    const reservedText = String(row.reserved ?? '').trim();
+    csvRows.push([
+      code,
+      String(row.category || '').trim() || (current ? (current.category || '其他') : '其他'),
+      String(row.name || '').trim(),
+      String(row.unit || '').trim() || (current ? (current.unit || '') : ''),
+      '', '',
+      balanceText === '' ? (current ? (current.balance || 0) : 0) : balanceText,
+      reservedText === '' ? (current ? (current.reserved || 0) : 0) : reservedText,
+      ''
+    ]);
+  }
+  return csvRows;
+}
+
+// 交易行貨品欄：打編號、品名、或者 datalist 嘅「C001 冰櫃」都認得；
+// 含糊（多過一件符合）就回 null，等驗證出錯誤叫用戶打清楚。
+function resolveBatchProduct(input, summaries) {
+  const text = String(input || '').trim();
+  if (!text) return null;
+  const list = summaries instanceof Map ? [...summaries.values()] : [...(summaries || [])];
+  const upper = text.toUpperCase();
+  const byCode = list.find(s => String(s.code).toUpperCase() === upper);
+  if (byCode) return byCode;
+  const firstToken = upper.split(/\s+/)[0];
+  const byPrefixCode = list.find(s => String(s.code).toUpperCase() === firstToken);
+  if (byPrefixCode) return byPrefixCode;
+  const byName = list.filter(s => String(s.name || '').trim() === text);
+  if (byName.length === 1) return byName[0];
+  const lower = text.toLowerCase();
+  const contains = list.filter(s => String(s.code).toLowerCase().includes(lower)
+    || String(s.name || '').toLowerCase().includes(lower));
+  return contains.length === 1 ? contains[0] : null;
+}
+
+// header: { date, docNo, party, type }；lines: [{ product, qty, note }]
+// 回傳 creates（交易物件）、aggregates（逐貨品聚合前後總數）、errors。
+function planBatchTransactions(header, lines, summaries) {
+  const plan = { creates: [], aggregates: [], errors: [] };
+  const date = String(header?.date || '').trim();
+  const docNo = String(header?.docNo || '').trim();
+  const party = String(header?.party || '').trim();
+  const type = header?.type || '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
+    plan.errors.push('日期唔啱格式（要用 YYYY-MM-DD）。');
+  }
+  if (!TYPE_LABELS[type]) plan.errors.push('交易類型唔正確（只可以係存入／提出／留貨／拎貨）。');
+  if (docNo.length > 40) plan.errors.push('單號太長（最多 40 個字元）。');
+  if (party.length > 60) plan.errors.push('供應商／客戶太長（最多 60 個字元）。');
+  const filled = (lines || []).map((line, i) => ({ ...line, line: i + 1 }))
+    .filter(line => String(line.product || '').trim() !== ''
+      || String(line.qty ?? '').trim() !== '' || String(line.note || '').trim() !== '');
+  if (!filled.length) plan.errors.push('未有輸入任何交易行。');
+  const byCode = new Map();
+  for (const line of filled) {
+    const fail = msg => plan.errors.push(`第 ${line.line} 行：${msg}`);
+    const product = resolveBatchProduct(line.product, summaries);
+    if (!product) { fail(`貨品「${String(line.product || '').trim() || '（空白）'}」搵唔到或者唔夠清楚，請打編號或者完整品名。`); continue; }
+    const qty = parseCsvNumber(line.qty);
+    if (!Number.isFinite(qty) || qty <= 0) { fail(`貨品 ${product.code} 數量必須係大過 0 嘅數字。`); continue; }
+    const note = String(line.note || '').trim();
+    if (note.length > 160) { fail('備註太長（最多 160 個字元）。'); continue; }
+    plan.creates.push({ productCode: product.code, type, date, docNo, party, qty, note, line: line.line });
+    if (!byCode.has(product.code)) {
+      byCode.set(product.code, {
+        code: product.code, name: product.name, qty: 0, lines: 0,
+        before: {
+          totalIn: product.totalIn || 0, totalOut: product.totalOut || 0,
+          balance: product.balance || 0, reserved: product.reserved || 0,
+          available: product.available || 0
+        }
+      });
+    }
+    const aggregate = byCode.get(product.code);
+    aggregate.qty += qty;
+    aggregate.lines += 1;
+  }
+  for (const aggregate of byCode.values()) {
+    const after = { ...aggregate.before };
+    if (TYPE_LABELS[type]) applyTransaction(after, { type, qty: aggregate.qty });
+    aggregate.after = after;
+    plan.aggregates.push(aggregate);
+    const error = totalsError(after);
+    if (error && !plan.errors.length) {
+      plan.errors.push(`貨品 ${aggregate.code}（${aggregate.name}）：入完之後${error}`);
+    }
+  }
+  plan.aggregates.sort((a, b) => String(a.code).localeCompare(String(b.code)));
+  return plan;
+}
+
+const productTemplateRows = () => [[...PRODUCT_CSV_HEADERS]];
+const transactionTemplateRows = () => [[...TX_CSV_HEADERS]];
+
 /* ---------------- 備份 ZIP（純邏輯） ----------------
  * 強制備份係一個 zip：products.csv + transactions.csv（含交易ID）+ meta.json。
  * 自己寫 stored（唔壓縮）zip，唔使 library；還原嗰陣讀得返自己嘅備份，
@@ -1419,6 +1617,8 @@ if (typeof module !== 'undefined' && module.exports) {
     isIosDevice, printPdfFilename, buildPdfFromJpegs,
     PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, parseCsv, parseCsvNumber,
     planProductImport, planTransactionImport, txSignature,
+    parseTsvPaste, nextProductCode, batchProductRowsToCsvRows,
+    resolveBatchProduct, planBatchTransactions, productTemplateRows, transactionTemplateRows,
     crc32, buildZip, parseZip, unzipEntry, backupZipFilename,
     SEED_PRODUCTS, SEED_PHOTOS, makeSeedTransactions
   };
@@ -1445,6 +1645,8 @@ if (typeof document !== 'undefined') {
     drawerExportTxBtn: $('#drawerExportTxBtn'), drawerExportProductsBtn: $('#drawerExportProductsBtn'),
     importTxBtn: $('#importTxBtn'), importProductsBtn: $('#importProductsBtn'),
     restoreBtn: $('#restoreBtn'), backupBtn: $('#backupBtn'), drawerBackupBtn: $('#drawerBackupBtn'),
+    batchBtn: $('#batchBtn'), drawerBatchBtn: $('#drawerBatchBtn'), batchView: $('#batchView'),
+    batchProductList: $('#batchProductList'),
     backupView: $('#backupView'), backupDownloadBtn: $('#backupDownloadBtn'),
     csvInput: $('#csvInput'), zipInput: $('#zipInput'),
     printBtn: $('#printBtn'), drawerPrintBtn: $('#drawerPrintBtn'),
@@ -1555,7 +1757,7 @@ if (typeof document !== 'undefined') {
   const closeDrawer = () => setDrawer(false);
 
   function updateDrawerActive(view) {
-    const activeKey = view === 'users' ? 'users' : view === 'backup' ? 'backup' : (view === 'print' || view === 'print-preview') ? 'print' : 'list';
+    const activeKey = view === 'users' ? 'users' : view === 'backup' ? 'backup' : view === 'batch' ? 'batch' : (view === 'print' || view === 'print-preview') ? 'print' : 'list';
     els.sideDrawer.querySelectorAll('.drawer-item[data-drawer]').forEach(item => {
       item.classList.toggle('active', item.dataset.drawer === activeKey);
     });
@@ -1653,6 +1855,8 @@ if (typeof document !== 'undefined') {
         els.drawerExportProductsBtn.hidden = !isAdmin();
         els.backupBtn.hidden = !isAdmin();
         els.drawerBackupBtn.hidden = !isAdmin();
+        els.batchBtn.hidden = !canEdit();
+        els.drawerBatchBtn.hidden = !canEdit();
         els.printBtn.hidden = !canPrint();
         els.drawerPrintBtn.hidden = !canPrint();
         els.addProductBtn.hidden = !canEdit();
@@ -1747,6 +1951,7 @@ if (typeof document !== 'undefined') {
     if (item) return { view: 'detail', code: decodeURIComponent(item[1]) };
     if (hash === '#/users') return { view: 'users' };
     if (hash === '#/backup') return { view: 'backup' };
+    if (hash === '#/batch') return { view: 'batch' };
     if (hash === '#/print') return { view: 'print' };
     if (hash === '#/print-preview') return { view: 'print-preview' };
     return { view: 'list' };
@@ -1770,6 +1975,7 @@ if (typeof document !== 'undefined') {
     els.detailView.hidden = route.view !== 'detail';
     els.usersView.hidden = route.view !== 'users';
     els.backupView.hidden = route.view !== 'backup';
+    els.batchView.hidden = route.view !== 'batch';
     els.printOnlyView.hidden = route.view !== 'print';
     els.printPreviewView.hidden = route.view !== 'print-preview';
     if (route.view === 'print') {
@@ -1782,6 +1988,10 @@ if (typeof document !== 'undefined') {
     } else if (route.view === 'users') {
       if (!isAdmin()) { location.hash = '#/'; return; }
       await renderUsers();
+    } else if (route.view === 'batch') {
+      if (!canEdit()) { location.hash = isPrintOnly() ? '#/print' : '#/'; return; }
+      renderBatch();
+      window.scrollTo({ top: 0 });
     } else if (route.view === 'backup') {
       if (!isAdmin()) { location.hash = isPrintOnly() ? '#/print' : '#/'; return; }
       window.scrollTo({ top: 0 });
@@ -3192,7 +3402,7 @@ if (typeof document !== 'undefined') {
         <button type="button" class="btn btn-primary" id="importBackupBtn">⬇ 下載備份 zip</button>
         <p class="import-backup-status" id="importBackupStatus">未下載備份，確認匯入掣暫時唔俾撳。</p>
       </div>` : '';
-    const warnHtml = options.hideWarnings ? (options.introHtml || '') : warnings.length ? `
+    const warnHtml = (options.introHtml || '') + (options.hideWarnings ? '' : warnings.length ? `
       <div class="import-warning" role="alert">
         <strong>⚠ 警告：有 ${warnings.length} 項結存／留貨數字會被改動</strong>
         <p>以下貨品嘅數字同系統現有記錄唔同，匯入會用「盤點調整」交易將結存／留貨就返 CSV 嘅數字。請逐項核對，唔係打錯先好確認：</p>
@@ -3201,7 +3411,7 @@ if (typeof document !== 'undefined') {
           <input type="checkbox" id="importWarnCheck">
           <span>我已核對，明白以上 ${warnings.length} 項數字會被調整</span>
         </label>
-      </div>` : '';
+      </div>` : '');
     const errorHtml = errors.length ? `
       <div class="import-errors" role="alert">
         <strong>有 ${errors.length} 個錯誤，成批唔會匯入。請改好檔案再試：</strong>
@@ -3272,15 +3482,26 @@ if (typeof document !== 'undefined') {
 
   // 分批寫入（Firestore batch 上限 500 個操作，留啲位）。
   async function commitOps(ops) {
-    for (let i = 0; i < ops.length; i += 400) {
-      const batch = db.batch();
-      for (const op of ops.slice(i, i + 400)) op(batch);
-      await batch.commit();
+    let committed = 0;
+    try {
+      for (let i = 0; i < ops.length; i += 400) {
+        const batch = db.batch();
+        for (const op of ops.slice(i, i + 400)) op(batch);
+        await batch.commit();
+        committed += Math.min(400, ops.length - i);
+      }
+    } catch (error) {
+      if (committed > 0) {
+        throw new Error(`寫入中途失敗：${ops.length} 個操作入面已完成 ${committed} 個，` +
+          `其餘未入。請先檢查數據，唔好成批再入一次（會重複）。原始錯誤：${error.message || error}`);
+      }
+      throw error;
     }
+    return committed;
   }
 
-  async function applyProductImport(plan) {
-    if (!isAdmin()) throw new Error('權限不足。');
+  async function applyProductImport(plan, options = {}) {
+    if (!isAdmin() && !(options.allowEditor && canEdit())) throw new Error('權限不足。');
     const ops = [];
     const counts = { ...shardCounts };
     const shardSummaries = new Map(); // shardId -> { code: summary }
@@ -3341,7 +3562,7 @@ if (typeof document !== 'undefined') {
     }
     await commitOps(ops);
     const adjusted = plan.warnings.length;
-    return `貨品匯入完成：新增 ${plan.creates.length} 件、更新 ${plan.updates.length} 件` +
+    return `貨品${options.label || '匯入'}完成：新增 ${plan.creates.length} 件、更新 ${plan.updates.length} 件` +
       (adjusted ? `，其中 ${adjusted} 項結存／留貨已用盤點調整就返。` : '。');
   }
 
@@ -3470,6 +3691,380 @@ if (typeof document !== 'undefined') {
     });
   }
 
+  /* ---------- 批量輸入（管理員／可編輯） ----------
+   * 貨品：表格逐行入，編號留空自動編；提交前轉 CSV 行交 planProductImport
+   * 計劃，舊貨改結存一樣警告＋強制備份＋盤點調整（重用匯入嗰套）。
+   * 交易：一張單表頭填一次，逐行貨品＋數量；預覽聚合前後總數，
+   * 普通新交易唔使備份。兩邊草稿自動存 localStorage，成功先清。 */
+
+  const BATCH_DRAFT_KEY = 'inventory.batchDraft.v1';
+  const blankBatchProduct = () => ({ code: '', name: '', category: '', unit: '', balance: '', reserved: '' });
+  const blankBatchLine = () => ({ product: '', qty: '', note: '' });
+  let batchState = null;
+
+  function defaultBatchState() {
+    return {
+      tab: 'products',
+      products: Array.from({ length: 5 }, blankBatchProduct),
+      txHeader: { date: todayString(), docNo: '', party: '', type: 'in' },
+      txLines: Array.from({ length: 5 }, blankBatchLine)
+    };
+  }
+
+  function loadBatchState() {
+    if (batchState) return batchState;
+    batchState = defaultBatchState();
+    try {
+      const saved = JSON.parse(localStorage.getItem(BATCH_DRAFT_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        if (saved.tab === 'transactions' || saved.tab === 'products') batchState.tab = saved.tab;
+        if (Array.isArray(saved.products) && saved.products.length) {
+          batchState.products = saved.products.map(row => ({ ...blankBatchProduct(), ...row }));
+        }
+        if (saved.txHeader && typeof saved.txHeader === 'object') {
+          batchState.txHeader = { ...batchState.txHeader, ...saved.txHeader };
+        }
+        if (Array.isArray(saved.txLines) && saved.txLines.length) {
+          batchState.txLines = saved.txLines.map(line => ({ ...blankBatchLine(), ...line }));
+        }
+      }
+    } catch { /* 草稿壞咗就用預設 */ }
+    return batchState;
+  }
+
+  function saveBatchDraft() {
+    try { localStorage.setItem(BATCH_DRAFT_KEY, JSON.stringify(batchState)); } catch { /* ignore */ }
+  }
+
+  function renderBatch() {
+    const state = loadBatchState();
+    els.batchProductList.innerHTML = [...summaries.values()]
+      .sort((a, b) => String(a.code).localeCompare(String(b.code)))
+      .map(s => `<option value="${escapeHtml(s.code)} ${escapeHtml(s.name)}"></option>`).join('');
+    const productFields = ['code', 'name', 'category', 'unit', 'balance', 'reserved'];
+    const productRows = state.products.map((row, i) => `
+      <tr>
+        <td data-label="行">${i + 1}</td>
+        ${productFields.map(field => `<td><input data-batch-product="${i}" data-field="${field}"
+          value="${escapeHtml(row[field])}" autocomplete="off"
+          ${field === 'balance' || field === 'reserved' ? 'inputmode="decimal"' : ''}
+          placeholder="${field === 'code' ? '留空自動編' : ''}"
+          aria-label="第 ${i + 1} 行 ${field}"></td>`).join('')}
+        <td><div class="row-actions">
+          <button type="button" class="small-btn" data-batch-action="copy-product" data-index="${i}">複製</button>
+          <button type="button" class="small-btn danger" data-batch-action="delete-product" data-index="${i}">刪除</button>
+        </div></td>
+      </tr>`).join('');
+    const txRows = state.txLines.map((line, i) => `
+      <tr>
+        <td data-label="行">${i + 1}</td>
+        <td><input data-batch-line="${i}" data-field="product" value="${escapeHtml(line.product)}"
+          list="batchProductList" autocomplete="off" placeholder="打編號或品名搜尋" aria-label="第 ${i + 1} 行貨品"></td>
+        <td><input data-batch-line="${i}" data-field="qty" value="${escapeHtml(line.qty)}"
+          inputmode="decimal" autocomplete="off" aria-label="第 ${i + 1} 行數量"></td>
+        <td><input data-batch-line="${i}" data-field="note" value="${escapeHtml(line.note)}"
+          autocomplete="off" aria-label="第 ${i + 1} 行備註"></td>
+        <td><div class="row-actions">
+          <button type="button" class="small-btn" data-batch-action="copy-line" data-index="${i}">複製</button>
+          <button type="button" class="small-btn danger" data-batch-action="delete-line" data-index="${i}">刪除</button>
+        </div></td>
+      </tr>`).join('');
+    els.batchView.innerHTML = `
+      <button type="button" class="btn btn-ghost back-btn" data-action="back">← 返回 Master 清單</button>
+      <article class="detail-card batch-card">
+        <h2>批量輸入</h2>
+        <p class="backup-intro">一次過入多件貨或者一張單多筆交易。可以喺 Excel copy 一堆行 paste 入表格第一格，會自動拆行拆欄。草稿會自動留喺呢部機，refresh 唔會冇。</p>
+        <div class="batch-tabs" role="tablist">
+          <button type="button" class="batch-tab ${state.tab === 'products' ? 'active' : ''}" data-batch-action="tab" data-tab="products">批量貨品</button>
+          <button type="button" class="batch-tab ${state.tab === 'transactions' ? 'active' : ''}" data-batch-action="tab" data-tab="transactions">批量交易（一張單）</button>
+        </div>
+        <div ${state.tab === 'products' ? '' : 'hidden'}>
+          <p class="form-hint">編號留空會跟現有編號自動編（例如 C014）。新貨填期初結存／留貨；舊編號會更新品名／分類／包裝，期初欄留空即保持現有數字，填咗唔同數字會出警告、要先下載備份，先用盤點調整就數。</p>
+          <div class="batch-scroll"><table class="batch-table">
+            <thead><tr><th>行</th><th>貨品編號</th><th>品名</th><th>分類</th><th>包裝／單位</th><th>期初結存</th><th>期初留貨</th><th></th></tr></thead>
+            <tbody>${productRows}</tbody>
+          </table></div>
+          <div class="batch-actions">
+            <button type="button" class="btn btn-ghost" data-batch-action="add-product">＋ 加一行</button>
+            <button type="button" class="btn btn-ghost" data-batch-action="template-products">⬇ 下載貨品 CSV 範本</button>
+            <button type="button" class="btn btn-ghost" data-batch-action="clear-products">清除草稿</button>
+            <button type="button" class="btn btn-primary" data-batch-action="preview-products">預覽並提交</button>
+          </div>
+        </div>
+        <div ${state.tab === 'transactions' ? '' : 'hidden'}>
+          <div class="form-grid batch-header">
+            <div class="field"><label for="batchTxDate">日期</label>
+              <input id="batchTxDate" type="date" data-batch-header="date" value="${escapeHtml(state.txHeader.date)}"></div>
+            <div class="field"><label for="batchTxDocNo">單號</label>
+              <input id="batchTxDocNo" maxlength="40" data-batch-header="docNo" value="${escapeHtml(state.txHeader.docNo)}" placeholder="例如 D01239"></div>
+            <div class="field"><label for="batchTxParty">供應商／客戶</label>
+              <input id="batchTxParty" maxlength="60" data-batch-header="party" list="partyList" value="${escapeHtml(state.txHeader.party)}" placeholder="輸入或選擇名稱"></div>
+            <div class="field"><label for="batchTxType">交易類型</label>
+              <select id="batchTxType" data-batch-header="type">
+                ${Object.entries(TYPE_LABELS).map(([value, label]) =>
+                  `<option value="${value}" ${state.txHeader.type === value ? 'selected' : ''}>${label}</option>`).join('')}
+              </select></div>
+          </div>
+          <p class="form-hint">逐行揀貨品填數量，同一件貨可以分多行，預覽會聚合。撳 Enter 跳下一行。paste Excel 行格式：貨品編號／品名、數量、備註。</p>
+          <div class="batch-scroll"><table class="batch-table batch-tx-table">
+            <thead><tr><th>行</th><th>貨品（編號或品名）</th><th>數量</th><th>備註</th><th></th></tr></thead>
+            <tbody>${txRows}</tbody>
+          </table></div>
+          <div class="batch-actions">
+            <button type="button" class="btn btn-ghost" data-batch-action="add-line">＋ 加一行</button>
+            <button type="button" class="btn btn-ghost" data-batch-action="template-transactions">⬇ 下載交易 CSV 範本</button>
+            <button type="button" class="btn btn-ghost" data-batch-action="clear-transactions">清除草稿</button>
+            <button type="button" class="btn btn-primary" data-batch-action="preview-transactions">預覽並提交</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  function previewBatchProducts() {
+    if (!canEdit()) return;
+    const state = loadBatchState();
+    const filled = state.products.filter(row => !batchProductRowBlank(row));
+    if (!filled.length) { alert('未有輸入任何貨品行。'); return; }
+    const csvRows = batchProductRowsToCsvRows(state.products, summaries);
+    saveBatchDraft();
+    renderBatch(); // 自動編號寫返入表格俾用戶睇
+    const plan = planProductImport(csvRows, summaries, todayString());
+    const statusList = csvRows.slice(1).map(row => {
+      const code = row[0];
+      const status = plan.creates.some(c => c.code === code) ? '新貨'
+        : summaries.has(code) ? '已存在（更新）' : '有錯誤';
+      return `<li>${escapeHtml(code)} ${escapeHtml(row[2])}：${status}</li>`;
+    }).join('');
+    openImportPreview('批量貨品預覽', plan, async () => {
+      const message = await applyProductImport(plan, { allowEditor: true, label: '批量輸入' });
+      state.products = Array.from({ length: 5 }, blankBatchProduct);
+      saveBatchDraft();
+      return message;
+    }, {
+      forceBackup: plan.warnings.length > 0,
+      introHtml: `<div class="import-warning"><strong>逐行狀態</strong><ul>${statusList}</ul></div>`
+    });
+  }
+
+  async function previewBatchTransactions() {
+    if (!canEdit()) return;
+    const state = loadBatchState();
+    const plan = planBatchTransactions(state.txHeader, state.txLines, summaries);
+    // 日期次序驗證：讀受影響貨品嘅現有交易，成套加新行驗一次，
+    // 唔好入咗一張舊日期單令中途結存變負數都唔知。
+    if (!plan.errors.length && plan.creates.length) {
+      try {
+        await withLoading('驗證交易中…', async () => {
+          for (const aggregate of plan.aggregates) {
+            const snap = await db.collection('transactions')
+              .where('productCode', '==', aggregate.code).get();
+            const existing = [];
+            snap.forEach(doc => existing.push({ id: doc.id, ...doc.data() }));
+            const candidateSet = [...existing, ...plan.creates
+              .filter(tx => tx.productCode === aggregate.code)
+              .map((tx, i) => ({ id: `batch-new-${i}`, createdAt: new Date(Date.now() + i), ...tx }))];
+            const error = validateTransactionSet(candidateSet);
+            if (error) plan.errors.push(`貨品 ${aggregate.code}（${aggregate.name}）：按日期次序入完之後${error}`);
+          }
+        });
+      } catch (error) {
+        alert(friendlyError(error));
+        return;
+      }
+    }
+    openBatchTxPreview(plan);
+  }
+
+  function openBatchTxPreview(plan) {
+    const state = loadBatchState();
+    const header = state.txHeader;
+    const rows = plan.aggregates.map(a => `
+      <tr>
+        <td data-label="貨品">${escapeHtml(a.code)} ${escapeHtml(a.name)}${a.lines > 1 ? `（${a.lines} 行聚合）` : ''}</td>
+        <td class="num" data-label="數量">${fmt(a.qty)}</td>
+        <td class="num" data-label="結存">${fmt(a.before.balance)} → <strong>${fmt(a.after.balance)}</strong></td>
+        <td class="num" data-label="留貨">${fmt(a.before.reserved)} → <strong>${fmt(a.after.reserved)}</strong></td>
+        <td class="num" data-label="可用">${fmt(a.before.available)} → <strong>${fmt(a.after.available)}</strong></td>
+      </tr>`).join('');
+    const errorHtml = plan.errors.length ? `
+      <div class="import-errors" role="alert">
+        <strong>有 ${plan.errors.length} 個錯誤，成批唔會入。請改好再試：</strong>
+        <ul>${plan.errors.map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>
+      </div>` : '';
+    openModal('批量交易預覽', `
+      <p class="form-hint">${escapeHtml(header.date)} · ${escapeHtml(TYPE_LABELS[header.type] || '')}
+        ${header.docNo ? `· 單號 ${escapeHtml(header.docNo)}` : ''}
+        ${header.party ? `· ${escapeHtml(header.party)}` : ''} · 共 ${plan.creates.length} 筆交易</p>
+      ${rows ? `<div class="batch-scroll"><table class="batch-table batch-preview-table">
+        <thead><tr><th>貨品</th><th class="num">數量</th><th class="num">結存</th><th class="num">留貨</th><th class="num">可用</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>` : ''}
+      ${errorHtml}
+      <div class="form-error" id="formError"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">返回修改</button>
+        <button type="button" class="btn btn-primary" id="batchTxApplyBtn" ${plan.errors.length || !plan.creates.length ? 'disabled' : ''}>確認入單</button>
+      </div>`);
+    const applyBtn = $('#batchTxApplyBtn');
+    applyBtn.addEventListener('click', async () => {
+      applyBtn.disabled = true;
+      try {
+        const message = await withLoading('入單中…', () => applyBatchTransactions(plan));
+        state.txLines = Array.from({ length: 5 }, blankBatchLine);
+        state.txHeader = { ...state.txHeader, docNo: '', party: '' };
+        saveBatchDraft();
+        closeModal();
+        detail = null;
+        await loadSummaries();
+        render();
+        showToast(message);
+      } catch (error) {
+        showFormError(friendlyError(error));
+        applyBtn.disabled = false;
+      }
+    });
+  }
+
+  async function applyBatchTransactions(plan) {
+    if (!canEdit()) throw new Error('權限不足。');
+    const ops = [];
+    let seq = 0;
+    for (const create of plan.creates) {
+      seq += 1;
+      const { line, ...fields } = create;
+      const createdAt = new Date(Date.now() + seq);
+      ops.push(batch => batch.set(db.collection('transactions').doc(), {
+        ...fields, createdBy: currentUser.uid, createdAt, updatedAt: serverTimestamp()
+      }));
+    }
+    const shardSummaries = new Map();
+    for (const aggregate of plan.aggregates) {
+      const current = summaries.get(aggregate.code);
+      if (!current) throw new Error(`貨品 ${aggregate.code} 唔存在，可能已被刪除。`);
+      ops.push(batch => batch.update(db.collection('products').doc(aggregate.code), {
+        ...aggregate.after, updatedAt: serverTimestamp()
+      }));
+      if (!shardSummaries.has(current.shardId)) shardSummaries.set(current.shardId, {});
+      shardSummaries.get(current.shardId)[aggregate.code] =
+        summaryFromProduct({ ...current, ...aggregate.after });
+    }
+    for (const [shardId, items] of shardSummaries) {
+      ops.push(batch => {
+        const fields = { updatedAt: serverTimestamp() };
+        for (const [code, summary] of Object.entries(items)) fields[`items.${code}`] = summary;
+        batch.update(db.collection('summaryShards').doc(shardId), fields);
+      });
+    }
+    await commitOps(ops);
+    rememberParties([loadBatchState().txHeader.party]);
+    return `批量交易完成：入咗 ${plan.creates.length} 筆交易（${plan.aggregates.length} 件貨），結存已更新。`;
+  }
+
+  // 批量頁事件（delegation，render 重畫都唔使重新綁）
+  els.batchView.addEventListener('input', event => {
+    const state = loadBatchState();
+    const target = event.target;
+    if (target.dataset.batchProduct !== undefined) {
+      state.products[Number(target.dataset.batchProduct)][target.dataset.field] = target.value;
+    } else if (target.dataset.batchLine !== undefined) {
+      state.txLines[Number(target.dataset.batchLine)][target.dataset.field] = target.value;
+    } else if (target.dataset.batchHeader) {
+      state.txHeader[target.dataset.batchHeader] = target.value;
+    } else return;
+    saveBatchDraft();
+  });
+  els.batchView.addEventListener('change', event => {
+    if (event.target.dataset.batchHeader === 'type') {
+      loadBatchState().txHeader.type = event.target.value;
+      saveBatchDraft();
+    }
+  });
+  els.batchView.addEventListener('click', event => {
+    const button = event.target.closest('[data-batch-action]');
+    if (!button) return;
+    const state = loadBatchState();
+    const action = button.dataset.batchAction;
+    const index = Number(button.dataset.index);
+    if (action === 'tab') state.tab = button.dataset.tab;
+    else if (action === 'add-product') state.products.push(blankBatchProduct());
+    else if (action === 'copy-product') state.products.splice(index + 1, 0, { ...state.products[index] });
+    else if (action === 'delete-product') {
+      state.products.splice(index, 1);
+      if (!state.products.length) state.products.push(blankBatchProduct());
+    } else if (action === 'add-line') state.txLines.push(blankBatchLine());
+    else if (action === 'copy-line') state.txLines.splice(index + 1, 0, { ...state.txLines[index] });
+    else if (action === 'delete-line') {
+      state.txLines.splice(index, 1);
+      if (!state.txLines.length) state.txLines.push(blankBatchLine());
+    } else if (action === 'clear-products') {
+      if (!confirm('清除批量貨品草稿？')) return;
+      state.products = Array.from({ length: 5 }, blankBatchProduct);
+    } else if (action === 'clear-transactions') {
+      if (!confirm('清除批量交易草稿？')) return;
+      state.txLines = Array.from({ length: 5 }, blankBatchLine);
+      state.txHeader = { date: todayString(), docNo: '', party: '', type: 'in' };
+    } else if (action === 'template-products') {
+      downloadCsv('inventory-products-template.csv', productTemplateRows());
+      showToast('貨品 CSV 範本已下載，填完可以用備份頁匯入。');
+      return;
+    } else if (action === 'template-transactions') {
+      downloadCsv('inventory-transactions-template.csv', transactionTemplateRows());
+      showToast('交易 CSV 範本已下載，填完可以用備份頁匯入。');
+      return;
+    } else if (action === 'preview-products') { previewBatchProducts(); return; }
+    else if (action === 'preview-transactions') { previewBatchTransactions(); return; }
+    else return;
+    saveBatchDraft();
+    renderBatch();
+  });
+  els.batchView.addEventListener('paste', event => {
+    const target = event.target;
+    const isProduct = target.dataset.batchProduct !== undefined;
+    const isLine = target.dataset.batchLine !== undefined;
+    if (!isProduct && !isLine) return;
+    const text = (event.clipboardData || window.clipboardData)?.getData('text') || '';
+    if (!text.includes('\t') && !text.includes('\n')) return; // 單格照常 paste
+    event.preventDefault();
+    const rows = parseTsvPaste(text);
+    if (!rows.length) return;
+    const state = loadBatchState();
+    const fields = isProduct
+      ? ['code', 'name', 'category', 'unit', 'balance', 'reserved']
+      : ['product', 'qty', 'note'];
+    const startRow = Number(isProduct ? target.dataset.batchProduct : target.dataset.batchLine);
+    const startCol = Math.max(0, fields.indexOf(target.dataset.field));
+    const list = isProduct ? state.products : state.txLines;
+    rows.forEach((cells, r) => {
+      while (list.length <= startRow + r) list.push(isProduct ? blankBatchProduct() : blankBatchLine());
+      cells.forEach((cell, c) => {
+        const field = fields[startCol + c];
+        if (field) list[startRow + r][field] = cell;
+      });
+    });
+    saveBatchDraft();
+    renderBatch();
+    showToast(`已貼上 ${rows.length} 行。`);
+  });
+  els.batchView.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    const target = event.target;
+    if (target.dataset.batchLine === undefined && target.dataset.batchProduct === undefined) return;
+    event.preventDefault();
+    const state = loadBatchState();
+    const isLine = target.dataset.batchLine !== undefined;
+    const index = Number(isLine ? target.dataset.batchLine : target.dataset.batchProduct);
+    const list = isLine ? state.txLines : state.products;
+    if (index >= list.length - 1) {
+      list.push(isLine ? blankBatchLine() : blankBatchProduct());
+      saveBatchDraft();
+      renderBatch();
+    }
+    const selector = isLine
+      ? `[data-batch-line="${index + 1}"][data-field="${target.dataset.field}"]`
+      : `[data-batch-product="${index + 1}"][data-field="${target.dataset.field}"]`;
+    const next = els.batchView.querySelector(selector);
+    if (next) { next.focus(); next.select(); }
+  });
+
   /* ---------- 事件 ---------- */
 
   document.addEventListener('click', event => {
@@ -3521,6 +4116,7 @@ if (typeof document !== 'undefined') {
     else if (action === 'print') openPrintDialog();
     else if (action === 'export-products') exportProducts();
     else if (action === 'export-tx') exportTransactions();
+    else if (action === 'batch') location.hash = '#/batch';
     else if (action === 'backup') location.hash = '#/backup';
     else if (action === 'logout') doLogout();
   });
@@ -3545,6 +4141,7 @@ if (typeof document !== 'undefined') {
   els.importTxBtn.addEventListener('click', () => pickCsvImport('transactions'));
   els.importProductsBtn.addEventListener('click', () => pickCsvImport('products'));
   els.backupBtn.addEventListener('click', () => { location.hash = '#/backup'; });
+  els.batchBtn.addEventListener('click', () => { location.hash = '#/batch'; });
   els.restoreBtn.addEventListener('click', () => {
     if (!isAdmin()) return;
     els.zipInput.value = '';
