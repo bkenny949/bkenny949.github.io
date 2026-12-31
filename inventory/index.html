@@ -583,6 +583,11 @@ body.print-only .drawer-sep { display: none; }
       </div>
     </nav>
 
+    <div class="mode-banner" id="legacyBanner" hidden>
+      <span>⚠ 偵測到舊格式數據（貨品編號做主鍵）。新版只支援 internal ID 格式，為免整亂數據，編輯功能已暫停。管理員請去「備份／匯入」頁下載備份後清空重置，再重新匯入示範數據或由空白開始。</span>
+      <button class="btn btn-primary btn-small" id="legacyResetBtn" type="button">去備份頁重置</button>
+    </div>
+
     <div class="mode-banner" id="seedBanner" hidden>
       <span>資料庫目前係空嘅。可以一鍵匯入示範數據（13 件貨品連交易同相片）試用，之後隨時可以逐件刪除。</span>
       <button class="btn btn-primary btn-small" id="seedBtn" type="button">匯入示範數據</button>
@@ -648,7 +653,7 @@ body.print-only .drawer-sep { display: none; }
 
           <div class="backup-block">
             <h3>⬆ 匯入匯出檔（貨品）</h3>
-            <p>只接受「匯出貨品 CSV」嘅檔案改完放返入嚟（有貨品編號同存入總數欄）；批量範本請去批量輸入頁上載。新編號開新貨（結存／留貨做期初數），舊編號更新品名／分類／包裝；喺呢度改編號唔係改名，系統會當另一件貨對照，要改編號請喺貨品詳情頁編輯。已刪除貨品編號可以重用，但會出警告要確認，舊交易／相片會封存。改咗結存／留貨會出警告，逐項核對兼下載備份先入得。</p>
+            <p>只接受「匯出貨品 CSV」嘅檔案改完放返入嚟（有貨品編號同存入總數欄）；批量範本請去批量輸入頁上載。新編號開新貨（結存／留貨做期初數），舊編號更新品名／分類／包裝；匯出檔有系統ID認行，改編號會真係改名，唔好改系統ID欄。已刪除貨品編號可以重用，但會出警告要確認，舊紀錄原封不動保留。改咗結存／留貨會出警告，逐項核對兼下載備份先入得。</p>
             <button type="button" class="btn btn-ghost" id="importProductsBtn">揀匯出檔（貨品）匯入</button>
           </div>
 
@@ -656,6 +661,13 @@ body.print-only .drawer-sep { display: none; }
             <h3>⬆ 匯入匯出檔（交易）</h3>
             <p>只接受「匯出交易 CSV」嘅檔案改完放返入嚟，唔好郁「交易ID」欄；批量範本請去批量輸入頁上載。有 ID 嘅行更新嗰筆，冇 ID 嘅新行新增交易。檔案入面刪走嘅行唔會刪資料庫。有錯誤成批唔入。</p>
             <button type="button" class="btn btn-ghost" id="importTxBtn">揀匯出檔（交易）匯入</button>
+          </div>
+
+          <div class="backup-block">
+            <h3>🆔 清空重置（internal ID 新格式）</h3>
+            <p>新版每件貨有不變嘅 internal ID 做主鍵，貨品編號係可以任改嘅唯一欄位。舊格式數據唔會遷移：清空會刪除全部貨品、交易、相片同摘要（用戶帳號保留），之後可以匯入示範數據或者由空白開始。清空前會強制下載備份，兼要打字確認。</p>
+            <button type="button" class="btn btn-ghost" id="resetBtn">清空全部存貨數據</button>
+            <p class="backup-note" id="resetStatus"></p>
           </div>
 
           <p class="backup-note">⚠ 匯入同還原都會改數據，入之前預覽會列明新增／更新／錯誤，確認先真正寫入。Excel 改 CSV 記得另存為「CSV UTF-8」，唔係中文會亂碼。</p>
@@ -848,6 +860,7 @@ function validateTransactionSet(transactions) {
 
 function summaryFromProduct(product) {
   return {
+    id: product.id || product.code,
     code: product.code,
     name: product.name,
     category: product.category,
@@ -1056,13 +1069,23 @@ function buildPdfFromJpegs(pages) {
  *   （同現有交易完全相同嘅冇 ID 行當已入過，唔會重複入）。
  *   CSV 入面刪走嘅行唔會刪資料庫。任何錯誤成批唔入。 */
 
-const PRODUCT_CSV_HEADERS = ['貨品編號', '分類', '品名', '包裝／單位', '存入總數', '提出總數', '結存', '客戶留貨', '可用數量'];
-const TX_CSV_HEADERS = ['貨品編號', '品名', '日期', '單號', '供應商／客戶', '類型', '數量', '結存', '留貨', '可用數量', '備註', '交易ID'];
+const PRODUCT_CSV_HEADERS = ['貨品編號', '分類', '品名', '包裝／單位', '存入總數', '提出總數', '結存', '客戶留貨', '可用數量', '系統ID'];
+const OLD_PRODUCT_CSV_HEADERS = ['貨品編號', '分類', '品名', '包裝／單位', '存入總數', '提出總數', '結存', '客戶留貨', '可用數量'];
+const TX_CSV_HEADERS = ['貨品編號', '品名', '日期', '單號', '供應商／客戶', '類型', '數量', '結存', '留貨', '可用數量', '備註', '交易ID', '系統ID'];
+const OLD_TX_CSV_HEADERS = ['貨品編號', '品名', '日期', '單號', '供應商／客戶', '類型', '數量', '結存', '留貨', '可用數量', '備註', '交易ID'];
 // 範本跟批量表格次序：品名第一，編號最後可填可留空（留空自動派，填咗要全系統唯一）。
 const PRODUCT_TEMPLATE_HEADERS = ['品名', '分類', '包裝／單位', '期初結存', '期初留貨', '貨品編號（可留空）'];
 const OLD_PRODUCT_TEMPLATE_HEADERS = ['品名', '分類', '包裝／單位', '期初結存', '期初留貨'];
 const normalizeProductCode = code => String(code ?? '').trim().toUpperCase();
 const validProductCode = code => /^[A-Z0-9][A-Z0-9_-]{0,19}$/.test(normalizeProductCode(code));
+// Internal ID：系統主鍵，永遠唔變、唔顯示俾日常用戶；貨品編號只係 unique 欄位任改。
+const validProductId = id => /^p_[A-Za-z0-9_-]{8,60}$/.test(String(id || ''));
+function makeProductId() {
+  const bytes = new Uint8Array(12);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  return 'p_' + [...bytes].map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 20);
+}
 const TX_TEMPLATE_HEADERS = ['貨品編號或品名', '日期', '單號', '供應商／客戶', '類型', '數量', '備註'];
 const BATCH_TEMPLATE_FILENAMES = { products: '批量貨品範本.csv', transactions: '批量交易範本.csv' };
 
@@ -1098,8 +1121,8 @@ function classifyPasteHeader(row, tab) {
     ['batch-transactions', TX_TEMPLATE_HEADERS],
     ['grid-transactions', ['貨品編號或品名', '數量', '備註']],
     ['grid-transactions', ['貨品（編號或品名）', '數量', '備註']],
-    ['export-products', PRODUCT_CSV_HEADERS],
-    ['export-transactions', TX_CSV_HEADERS]
+    ['export-products', PRODUCT_CSV_HEADERS], ['export-products', OLD_PRODUCT_CSV_HEADERS],
+    ['export-transactions', TX_CSV_HEADERS], ['export-transactions', OLD_TX_CSV_HEADERS]
   ];
   const found = sets.find(([, expected]) => exact(expected));
   if (found) {
@@ -1212,20 +1235,24 @@ function planProductImport(rows, existing, today) {
     plan.errors.push(`檔案缺少欄位：${missing.join('、')}。請用「匯出貨品 CSV」嘅檔案改，唔好刪欄。`);
     return plan;
   }
-  const existingMap = new Map();
-  for (const item of (existing instanceof Map ? existing.values() : existing || [])) {
-    const key = normalizeProductCode(item.code);
-    if (key) existingMap.set(key, { ...item, code: key });
+  const items = [...(existing instanceof Map ? existing.values() : existing || [])]
+    .map(item => ({ ...item, id: item.id || item.code, code: normalizeProductCode(item.code) }));
+  const byId = new Map(items.map(item => [item.id, item]));
+  const byCode = new Map();
+  for (const item of items) {
+    const prev = byCode.get(item.code);
+    if (!prev || (prev.active === false && item.active !== false)) byCode.set(item.code, item);
   }
-  const seen = new Set();
-  // 檔案入面手填嘅編號先預留，空白編號自動編嗰陣跳過，唔會撞（包括已刪除編號）。
+  const seenCodes = new Set(), seenIds = new Set();
   const reservedCodes = rows.slice(1)
     .map(row => normalizeProductCode(csvGet(row, index, '貨品編號'))).filter(Boolean);
   rows.slice(1).forEach((row, i) => {
     const line = i + 2;
+    const systemId = csvGet(row, index, '系統ID');
     let code = normalizeProductCode(csvGet(row, index, '貨品編號'));
     if (!code) {
-      code = nextProductCode([...existingMap.values()].filter(x => x.active !== false).map(x => x.code), [...existingMap.keys(), ...reservedCodes, ...seen]);
+      code = nextProductCode(items.filter(x => x.active !== false).map(x => x.code),
+        [...byCode.keys(), ...reservedCodes, ...seenCodes]);
       reservedCodes.push(code);
     }
     const name = csvGet(row, index, '品名');
@@ -1233,15 +1260,27 @@ function planProductImport(rows, existing, today) {
     const unit = csvGet(row, index, '包裝／單位');
     const balanceText = csvGet(row, index, '結存');
     const reservedText = csvGet(row, index, '客戶留貨');
-    const current0 = existingMap.get(code);
-    const deletedRecord = current0 && current0.active === false ? current0 : null;
-    // 結存／留貨留空：新貨（包括重用已刪除編號）當 0，現有舊貨保持現有數字。
-    const balance = balanceText === '' ? (current0 && !deletedRecord ? (current0.balance || 0) : 0) : parseCsvNumber(balanceText);
-    const reserved = reservedText === '' ? (current0 && !deletedRecord ? (current0.reserved || 0) : 0) : parseCsvNumber(reservedText);
+    const bySystem = systemId ? byId.get(systemId) : null;
+    const codeOwner = byCode.get(code) || null;
+    // 系統ID優先認身份（改編號＝rename）；冇系統ID先用編號對照。
+    const current = bySystem && bySystem.active !== false ? bySystem
+      : (!systemId && codeOwner && codeOwner.active !== false ? codeOwner : null);
+    const deletedBySystem = bySystem && bySystem.active === false ? bySystem : null;
+    const deletedByCode = codeOwner && codeOwner.active === false
+      && (!current || codeOwner.id !== current.id) ? codeOwner : null;
+    const deletedRecord = deletedBySystem || deletedByCode;
+    const balance = balanceText === '' ? (current ? (current.balance || 0) : 0) : parseCsvNumber(balanceText);
+    const reserved = reservedText === '' ? (current ? (current.reserved || 0) : 0) : parseCsvNumber(reservedText);
     const fail = msg => plan.errors.push(`第 ${line} 行${code ? `（${code}）` : ''}：${msg}`);
+    if (systemId && !validProductId(systemId)) return fail('系統ID 格式唔啱，唔好改呢欄；冇系統ID嘅新貨請留空。');
+    if (systemId && seenIds.has(systemId)) return fail('系統ID 喺檔案入面重複出現。');
+    if (systemId) seenIds.add(systemId);
     if (!validProductCode(code)) return fail('貨品編號唔啱格式（英文字母、數字、- _ 開頭唔可以係符號，唔可以有空格或 /，最多 20 個字元）。');
-    if (seen.has(code)) return fail(`編號 ${code} 喺檔案／表格入面重複出現，編號必須獨一無二。`);
-    seen.add(code);
+    if (seenCodes.has(code)) return fail(`編號 ${code} 喺檔案／表格入面重複出現，編號必須獨一無二。`);
+    seenCodes.add(code);
+    if (codeOwner && codeOwner.active !== false && (!current || codeOwner.id !== current.id)) {
+      return fail(`編號 ${code} 已經俾「${codeOwner.name || ''}」用緊，唔可以重複。`);
+    }
     if (!name) return fail('品名唔可以空白。');
     if (name.length > 80) return fail('品名太長（最多 80 個字元）。');
     if (category.length > 30) return fail('分類太長（最多 30 個字元）。');
@@ -1249,20 +1288,19 @@ function planProductImport(rows, existing, today) {
     if (!Number.isFinite(balance) || balance < 0) return fail('結存必須係 0 或以上嘅數字。');
     if (!Number.isFinite(reserved) || reserved < 0) return fail('客戶留貨必須係 0 或以上嘅數字。');
     if (reserved > balance) return fail(`客戶留貨（${reserved}）唔可以多過結存（${balance}），可用數量會變負數。`);
-    // 同名提醒（唔阻擋）：編號先係身份，同名可能係重複開貨，俾用戶喺預覽核對。
-    const sameName = [...existingMap.values()].find(s => s.active !== false && s.code !== code && String(s.name || '').trim() === name);
+    const sameName = items.find(s => s.active !== false && (!current || s.id !== current.id)
+      && s.code !== code && String(s.name || '').trim() === name);
     if (sameName) plan.notices.push(`第 ${line} 行「${name}」同現有貨品 ${sameName.code} 同名，確認係咪真係另一件貨。`);
 
-    const current = deletedRecord ? null : existingMap.get(code);
     if (!current) {
       const openingTx = [];
       if (balance > 0) openingTx.push({ type: 'in', date: today, docNo: '', party: '', qty: balance, note: '期初存入（CSV匯入）' });
       if (reserved > 0) openingTx.push({ type: 'reserve', date: today, docNo: '', party: '', qty: reserved, note: '期初留貨（CSV匯入）' });
-      const create = { code, name, category, unit, balance, reserved, openingTx, line };
+      const create = { id: systemId || '', code, name, category, unit, balance, reserved, openingTx, line };
       if (deletedRecord) {
-        // 重用已刪除編號：新貨乾淨開始，舊交易／相片入庫前會封存隔離，唔會復活。
         create.reuseDeleted = {
-          code, name: deletedRecord.name || '', updatedAt: deletedRecord.updatedAt || null
+          code, name: deletedRecord.name || '', updatedAt: deletedRecord.updatedAt || null,
+          deletedId: deletedRecord.id
         };
         plan.reuseWarnings.push(create.reuseDeleted);
       }
@@ -1270,6 +1308,7 @@ function planProductImport(rows, existing, today) {
       return;
     }
     const fields = {};
+    if (code !== current.code) fields.code = code;
     if (name !== current.name) fields.name = name;
     if (category !== (current.category || '其他')) fields.category = category;
     if (unit !== (current.unit || '')) fields.unit = unit;
@@ -1280,35 +1319,34 @@ function planProductImport(rows, existing, today) {
       plan.unchangedCodes.push(code);
       return;
     }
-    plan.notices.push(`編號 ${code} 已存在（${current.name || ''}），今次會更新現有貨品，唔會開新貨。`);
+    if (fields.code) plan.notices.push(`貨品 ${current.code} 會改編號做 ${code}（同一件貨，交易記錄唔受影響）。`);
+    else plan.notices.push(`編號 ${code} 已存在（${current.name || ''}），今次會更新現有貨品，唔會開新貨。`);
+    if (deletedByCode) {
+      plan.reuseWarnings.push({ code, name: deletedByCode.name || '', updatedAt: deletedByCode.updatedAt || null, deletedId: deletedByCode.id });
+    }
     const adjustments = [];
     if (balanceDelta > 0) adjustments.push({ type: 'in', date: today, docNo: '', party: '', qty: balanceDelta, note: '盤點調整（CSV匯入改結存）' });
     if (balanceDelta < 0) adjustments.push({ type: 'out', date: today, docNo: '', party: '', qty: -balanceDelta, note: '盤點調整（CSV匯入改結存）' });
     if (reservedDelta > 0) adjustments.push({ type: 'reserve', date: today, docNo: '', party: '', qty: reservedDelta, note: '盤點調整（CSV匯入改留貨）' });
     if (reservedDelta < 0) {
-      // 冇「取消留貨」類型：先存入再拎貨，結存不變、留貨減少。
       adjustments.push({ type: 'in', date: today, docNo: '', party: '', qty: -reservedDelta, note: '盤點調整（CSV匯入改留貨）' });
       adjustments.push({ type: 'fulfill', date: today, docNo: '', party: '', qty: -reservedDelta, note: '盤點調整（CSV匯入改留貨）' });
     }
-    if (balanceDelta !== 0) {
-      plan.warnings.push({ code, field: '結存', from: current.balance || 0, to: balance, delta: balanceDelta });
-    }
-    if (reservedDelta !== 0) {
-      plan.warnings.push({ code, field: '客戶留貨', from: current.reserved || 0, to: reserved, delta: reservedDelta });
-    }
-    plan.updates.push({ code, fields, balance, reserved, balanceDelta, reservedDelta, adjustments, line });
+    if (balanceDelta !== 0) plan.warnings.push({ code, field: '結存', from: current.balance || 0, to: balance, delta: balanceDelta });
+    if (reservedDelta !== 0) plan.warnings.push({ code, field: '客戶留貨', from: current.reserved || 0, to: reserved, delta: reservedDelta });
+    plan.updates.push({ id: current.id, code, oldCode: current.code, fields, balance, reserved, balanceDelta, reservedDelta, adjustments, line });
   });
   return plan;
 }
 
 function txSignature(tx) {
-  return [tx.productCode, tx.date, tx.docNo || '', tx.party || '', tx.type, Number(tx.qty), tx.note || ''].join('\u0001');
+  return [tx.productId || tx.productCode, tx.date, tx.docNo || '', tx.party || '', tx.type, Number(tx.qty), tx.note || ''].join('\u0001');
 }
 
 // existingTx: 全部交易 [{id, productCode, type, date, docNo, party, qty, note, createdAt}]
 // productCodes: Set 或陣列（現有貨品編號）
-function planTransactionImport(rows, existingTx, productCodes, options = {}) {
-  const plan = { creates: [], updates: [], unchanged: 0, warnings: [], errors: [], affectedCodes: [] };
+function planTransactionImport(rows, existingTx, products, options = {}) {
+  const plan = { creates: [], updates: [], unchanged: 0, warnings: [], errors: [], affectedIds: [], affectedCodes: [] };
   if (!rows.length) { plan.errors.push('檔案係空嘅，冇任何行。'); return plan; }
   const codeHeader = options.codeHeader || '貨品編號';
   const { index, missing } = csvHeaderIndex(rows[0], [codeHeader, '日期', '類型', '數量']);
@@ -1316,44 +1354,57 @@ function planTransactionImport(rows, existingTx, productCodes, options = {}) {
     plan.errors.push(`檔案缺少欄位：${missing.join('、')}。請用「匯出交易 CSV」嘅檔案改，唔好刪欄。`);
     return plan;
   }
-  const codes = productCodes instanceof Set ? productCodes : new Set(productCodes || []);
-  const byId = new Map((existingTx || []).map(tx => [tx.id, tx]));
-  // 冇 ID 行嘅去重：同現有交易完全相同就當已入過（multiset，逐筆消耗）
+  // products 可以係 summary 陣列/Map（新）或者舊版編號 Set。
+  const productList = [...(products instanceof Set || products instanceof Map
+    ? (products instanceof Map ? products.values() : products) : products || [])]
+    .map(item => typeof item === 'string'
+      ? { id: item, code: normalizeProductCode(item) }
+      : { ...item, id: item.id || item.code, code: normalizeProductCode(item.code) });
+  const byId = new Map(productList.map(item => [item.id, item]));
+  const byCode = new Map(productList.map(item => [item.code, item]));
+  const txProductId = tx => tx.productId || byCode.get(normalizeProductCode(tx.productCode))?.id || tx.productCode;
+  const byTxId = new Map((existingTx || []).map(tx => [tx.id, tx]));
   const signatureCounts = new Map();
   for (const tx of existingTx || []) {
-    const sig = txSignature(tx);
+    const sig = txSignature({ ...tx, productId: txProductId(tx) });
     signatureCounts.set(sig, (signatureCounts.get(sig) || 0) + 1);
   }
   const seenIds = new Set();
-  const finalByProduct = new Map(); // code -> 交易陣列（套用匯入後）
-  const finalSet = code => {
-    if (!finalByProduct.has(code)) {
-      finalByProduct.set(code, (existingTx || []).filter(tx => tx.productCode === code).map(tx => ({ ...tx })));
+  const finalByProduct = new Map();
+  const finalSet = productId => {
+    if (!finalByProduct.has(productId)) {
+      finalByProduct.set(productId, (existingTx || [])
+        .filter(tx => txProductId(tx) === productId).map(tx => ({ ...tx })));
     }
-    return finalByProduct.get(code);
+    return finalByProduct.get(productId);
   };
 
   rows.slice(1).forEach((row, i) => {
     const line = i + 2;
     const rawProduct = csvGet(row, index, codeHeader);
-    const code = options.resolveProduct
-      ? (options.resolveProduct(rawProduct)?.code || '')
-      : rawProduct.toUpperCase();
+    const systemId = csvGet(row, index, '系統ID');
+    let product = systemId ? byId.get(systemId) : null;
+    if (!product && options.resolveProduct) product = options.resolveProduct(rawProduct);
+    if (!product) product = byCode.get(normalizeProductCode(rawProduct));
+    const code = product?.code || normalizeProductCode(rawProduct);
+    const productId = product?.id || systemId || code;
     const id = csvGet(row, index, '交易ID');
     const date = csvGet(row, index, '日期').replaceAll('/', '-');
     const typeLabel = csvGet(row, index, '類型');
     const type = TYPE_BY_LABEL[typeLabel] || (TYPE_LABELS[typeLabel] ? typeLabel : '');
     const qty = parseCsvNumber(csvGet(row, index, '數量'));
     const candidate = {
-      productCode: code, date, type, qty,
+      productId, productCode: code, date, type, qty,
       docNo: csvGet(row, index, '單號'),
       party: csvGet(row, index, '供應商／客戶'),
       note: csvGet(row, index, '備註')
     };
     const fail = msg => plan.errors.push(`第 ${line} 行${code ? `（${code}）` : ''}：${msg}`);
-    if (!codes.has(code)) return fail(options.resolveProduct
-      ? `貨品「${rawProduct}」搵唔到或者有幾個符合，請填準確貨品編號或者完整品名。`
-      : '貨品編號唔存在，請先匯入貨品或者檢查編號。');
+    if (!product && !(options.allowUnknownCodes && options.allowUnknownCodes.has(code))) {
+      return fail(options.resolveProduct
+        ? `貨品「${rawProduct}」搵唔到或者有幾個符合，請填準確貨品編號或者完整品名。`
+        : '貨品編號唔存在，請先匯入貨品或者檢查編號。');
+    }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return fail(`日期唔啱格式（要用 YYYY-MM-DD）：「${date}」。`);
     if (!type) return fail(`類型唔正確：「${typeLabel}」（只可以係存入／提出／留貨／拎貨）。`);
     if (!Number.isFinite(qty) || qty <= 0) return fail('數量必須係大過 0 嘅數字。');
@@ -1364,16 +1415,16 @@ function planTransactionImport(rows, existingTx, productCodes, options = {}) {
     if (id) {
       if (seenIds.has(id)) return fail('交易ID 喺檔案入面重複出現。');
       seenIds.add(id);
-      const current = byId.get(id);
+      const current = byTxId.get(id);
       if (!current) return fail(`交易ID「${id}」喺資料庫搵唔到，可能係舊檔案或者打錯。`);
-      if (current.productCode !== code) {
-        return fail(`唔可以改交易嘅貨品編號（原本係 ${current.productCode}）。要搬去另一件貨，請喺系統入面刪咗再新增。`);
+      if (txProductId(current) !== productId) {
+        return fail(`唔可以將交易搬去另一件貨（原本係 ${current.productCode}）。要搬請喺系統入面刪咗再新增。`);
       }
       const changed = ['date', 'docNo', 'party', 'type', 'note'].some(k => String(current[k] || '') !== String(candidate[k] || ''))
         || Number(current.qty) !== qty;
       if (!changed) { plan.unchanged += 1; return; }
       plan.updates.push({ id, ...candidate, line });
-      const set = finalSet(code);
+      const set = finalSet(productId);
       const at = set.findIndex(tx => tx.id === id);
       if (at >= 0) set[at] = { ...set[at], ...candidate };
       return;
@@ -1385,20 +1436,20 @@ function planTransactionImport(rows, existingTx, productCodes, options = {}) {
       return;
     }
     plan.creates.push({ ...candidate, line });
-    signatureCounts.set(sig, 1); // 檔案入面完全相同嘅行都唔重複入
-    finalSet(code).push({ id: `import-new-${line}`, createdAt: new Date(), ...candidate });
+    signatureCounts.set(sig, 1);
+    finalSet(productId).push({ id: `import-new-${line}`, createdAt: new Date(), ...candidate });
   });
 
-  // 受影響貨品逐件驗證：任何一刻結存／留貨／可用變負數，成批唔入。
-  plan.affectedCodes = [...finalByProduct.keys()];
+  plan.affectedIds = [...finalByProduct.keys()];
+  plan.affectedCodes = plan.affectedIds.map(id => byId.get(id)?.code || id);
   if (!plan.errors.length) {
-    for (const [code, set] of finalByProduct) {
+    for (const [productId, set] of finalByProduct) {
       const error = validateTransactionSet(set);
-      if (error) plan.errors.push(`貨品 ${code}：匯入後${error}`);
+      if (error) plan.errors.push(`貨品 ${byId.get(productId)?.code || productId}：匯入後${error}`);
     }
   }
   plan.finalTotals = {};
-  for (const [code, set] of finalByProduct) plan.finalTotals[code] = computeTotals(set);
+  for (const [productId, set] of finalByProduct) plan.finalTotals[productId] = computeTotals(set);
   return plan;
 }
 
@@ -1480,7 +1531,7 @@ function batchProductRowsToCsvRows(rows, existing) {
       '', '',
       balanceText === '' ? (isExistingActive ? '' : 0) : balanceText,
       reservedText === '' ? (isExistingActive ? '' : 0) : reservedText,
-      ''
+      '', ''
     ]);
   }
   return csvRows;
@@ -1533,10 +1584,10 @@ function planBatchTransactions(header, lines, summaries) {
     if (!Number.isFinite(qty) || qty <= 0) { fail(`貨品 ${product.code} 數量必須係大過 0 嘅數字。`); continue; }
     const note = String(line.note || '').trim();
     if (note.length > 160) { fail('備註太長（最多 160 個字元）。'); continue; }
-    plan.creates.push({ productCode: product.code, type, date, docNo, party, qty, note, line: line.line });
-    if (!byCode.has(product.code)) {
-      byCode.set(product.code, {
-        code: product.code, name: product.name, qty: 0, lines: 0,
+    plan.creates.push({ productId: product.id || product.code, productCode: product.code, type, date, docNo, party, qty, note, line: line.line });
+    if (!byCode.has(product.id || product.code)) {
+      byCode.set(product.id || product.code, {
+        id: product.id || product.code, code: product.code, name: product.name, qty: 0, lines: 0,
         before: {
           totalIn: product.totalIn || 0, totalOut: product.totalOut || 0,
           balance: product.balance || 0, reserved: product.reserved || 0,
@@ -1544,7 +1595,7 @@ function planBatchTransactions(header, lines, summaries) {
         }
       });
     }
-    const aggregate = byCode.get(product.code);
+    const aggregate = byCode.get(product.id || product.code);
     aggregate.qty += qty;
     aggregate.lines += 1;
   }
@@ -1759,7 +1810,7 @@ if (typeof module !== 'undefined' && module.exports) {
     isIosDevice, printPdfFilename, buildPdfFromJpegs,
     PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, PRODUCT_TEMPLATE_HEADERS, TX_TEMPLATE_HEADERS, BATCH_TEMPLATE_FILENAMES,
     classifyCsvHeaders, classifyPasteHeader, validateCsvUpload, batchCsvRowsToImportRows, parseCsv, parseCsvNumber,
-    normalizeProductCode, validProductCode, OLD_PRODUCT_TEMPLATE_HEADERS,
+    normalizeProductCode, validProductCode, validProductId, makeProductId, OLD_PRODUCT_TEMPLATE_HEADERS,
     planProductImport, planTransactionImport, txSignature,
     parseTsvPaste, nextProductCode, batchProductRowsToCsvRows,
     resolveBatchProduct, planBatchTransactions, productTemplateRows, transactionTemplateRows,
@@ -1791,7 +1842,7 @@ if (typeof document !== 'undefined') {
     restoreBtn: $('#restoreBtn'), backupBtn: $('#backupBtn'), drawerBackupBtn: $('#drawerBackupBtn'),
     batchBtn: $('#batchBtn'), drawerBatchBtn: $('#drawerBatchBtn'), batchView: $('#batchView'),
     batchProductList: $('#batchProductList'),
-    backupView: $('#backupView'), backupDownloadBtn: $('#backupDownloadBtn'),
+    backupView: $('#backupView'), backupDownloadBtn: $('#backupDownloadBtn'), resetBtn: $('#resetBtn'), resetStatus: $('#resetStatus'), legacyBanner: $('#legacyBanner'), legacyResetBtn: $('#legacyResetBtn'),
     csvInput: $('#csvInput'), zipInput: $('#zipInput'),
     printBtn: $('#printBtn'), drawerPrintBtn: $('#drawerPrintBtn'),
     printPreviewView: $('#printPreviewView'), printPreviewSheet: $('#printPreviewSheet'),
@@ -1826,12 +1877,13 @@ if (typeof document !== 'undefined') {
 
   let currentUser = null;
   let profile = null; // { role, username, email }
-  let summaries = new Map(); // code -> summary
+  let summaries = new Map(); // internal id -> summary
+  let legacyDataDetected = false; // 舊格式（編號做主鍵）-> 提示重置，唔遷移
   let shardCounts = {}; // shardId -> 件數
   let activeCategory = '全部';
-  let detail = null; // { code, product, transactions, photoUrl, photoLoading }
+  let detail = null; // { id, code, product, transactions, photoUrl, photoLoading }
   let printPreviewData = null; // { filters, rows, totals, printedAt, printer, roleLabel, totalCount }
-  let photoTargetCode = '';
+  let photoTargetId = '';
   let toastTimer = null;
   let loadingCount = 0;
   const photoMemoryCache = new Map(); // `${photoId}@${version}` -> objectURL
@@ -1841,6 +1893,14 @@ if (typeof document !== 'undefined') {
   const isAdmin = () => profile && profile.role === 'admin';
   const isPrintOnly = () => Boolean(profile) && uiRoleOf(profile) === 'printer';
   const canPrint = () => Boolean(isAdmin() || isPrintOnly());
+  const summaryByCode = code => [...summaries.values()]
+    .find(s => normalizeProductCode(s.code) === normalizeProductCode(code)) || null;
+  const isLegacyProduct = product => !validProductId(product?.id);
+  function legacyBlocked() {
+    if (!legacyDataDetected) return false;
+    alert('偵測到舊格式數據，編輯已暫停。管理員請去「備份／匯入」頁下載備份後清空重置。');
+    return true;
+  }
 
   function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -2024,26 +2084,33 @@ if (typeof document !== 'undefined') {
     shardCounts = {};
     snap.forEach(doc => {
       const items = (doc.data() && doc.data().items) || {};
-      const codes = Object.keys(items);
-      shardCounts[doc.id] = codes.length;
-      for (const code of codes) {
-        const summary = items[code];
-        if (summary && summary.active !== false) summaries.set(code, { ...summary, code, shardId: doc.id });
+      const keys = Object.keys(items);
+      shardCounts[doc.id] = keys.length;
+      for (const key of keys) {
+        const summary = items[key];
+        if (summary && summary.active !== false) {
+          const id = summary.id || key;
+          summaries.set(id, { ...summary, id, code: summary.code || key, shardId: doc.id });
+        }
       }
     });
+    legacyDataDetected = [...summaries.keys()].some(id => !validProductId(id));
+    els.legacyBanner.hidden = !legacyDataDetected;
+    els.legacyResetBtn.hidden = !isAdmin();
     const empty = summaries.size === 0;
-    els.seedBanner.hidden = !(empty && canEdit() && !sessionStorage.getItem('inventory.seedDismissed'));
+    els.seedBanner.hidden = legacyDataDetected
+      || !(empty && canEdit() && !sessionStorage.getItem('inventory.seedDismissed'));
   }
 
   // 編號唯一性要連已刪除（active=false）貨品一齊 check，summaries 只有現行貨，
-  // 所以要讀 products 全表（連 inactive）。回傳 Map code -> product。
+  // 所以要讀 products 全表（連 inactive）。回傳 Map internalId -> product。
   async function loadAllProducts() {
     const snap = await db.collection('products').get();
     const all = new Map();
     snap.forEach(doc => {
       const data = doc.data() || {};
-      const code = normalizeProductCode(doc.id);
-      all.set(code, { ...data, code });
+      const id = data.id || doc.id;
+      all.set(id, { ...data, id, code: normalizeProductCode(data.code || doc.id) });
     });
     return all;
   }
@@ -2060,56 +2127,52 @@ if (typeof document !== 'undefined') {
     return `編號 ${record.code} 以前有一件已刪除貨品「${record.name || '（無名）'}」${when}。`;
   }
 
-  // 重用已刪除編號之前，將舊交易／相片封存去一個唔會再用嘅 tombstone 編號，
-  // 新貨先至乾淨開始，舊歷史唔會復活或者同新貨撈埋。回傳封存操作（batch op）。
-  async function archiveDeletedHistoryOps(code) {
-    const [txSnap, photoSnap] = await Promise.all([
-      db.collection('transactions').where('productCode', '==', code).get(),
-      db.collection('photos').where('productCode', '==', code).get()
-    ]);
-    const txDocs = [];
-    txSnap.forEach(doc => txDocs.push(doc));
-    const photoDocs = [];
-    photoSnap.forEach(doc => photoDocs.push(doc));
-    if (!txDocs.length && !photoDocs.length) return { ops: [], archived: 0 };
-    if (!isAdmin()) {
-      throw new Error(`編號 ${code} 嘅已刪除貨品仲有舊交易／相片，要管理員先可以重用（要先封存舊歷史）。`);
-    }
-    const stamp = Date.now().toString(36).toUpperCase();
-    const tombstone = `~${code}-${stamp}`.slice(0, 20);
-    const ops = [];
-    for (const doc of txDocs) {
-      ops.push(batch => batch.update(db.collection('transactions').doc(doc.id), {
-        productCode: tombstone, updatedAt: serverTimestamp()
-      }));
-    }
-    for (const doc of photoDocs) {
-      ops.push(batch => batch.update(db.collection('photos').doc(doc.id), {
-        productCode: tombstone, updatedBy: currentUser.uid, updatedAt: serverTimestamp()
-      }));
-    }
-    return { ops, archived: txDocs.length + photoDocs.length, tombstone };
+  // 舊格式交易／相片冇 productId，靠 productCode 認；新格式靠 productId。
+  async function loadProductTransactions(product) {
+    const queries = [db.collection('transactions').where('productId', '==', product.id).get()];
+    const snaps = await Promise.all(queries);
+    const byId = new Map();
+    for (const snap of snaps) snap.forEach(doc => byId.set(doc.id, { id: doc.id, ...doc.data() }));
+    return sortTransactions([...byId.values()]
+      .filter(tx => !tx.productId || tx.productId === product.id));
   }
 
-  async function loadDetail(code) {
-    const productSnap = await db.collection('products').doc(code).get();
+  async function loadDetail(param) {
+    let summary = summaries.get(param) || summaryByCode(param);
+    let productSnap = summary
+      ? await db.collection('products').doc(summary.id).get()
+      : await db.collection('products').doc(param).get();
+    if (!productSnap.exists) {
+      const byCodeSnap = await db.collection('products')
+        .where('code', '==', normalizeProductCode(param)).limit(1).get();
+      if (!byCodeSnap.empty) productSnap = byCodeSnap.docs[0];
+    }
     if (!productSnap.exists) throw new Error('搵唔到呢件貨品，可能已被刪除。');
-    const product = { ...productSnap.data(), code };
-    const txSnap = await db.collection('transactions').where('productCode', '==', code).get();
-    const transactions = [];
-    txSnap.forEach(doc => transactions.push({ id: doc.id, ...doc.data() }));
+    const data = productSnap.data() || {};
+    const product = {
+      ...data, id: data.id || productSnap.id,
+      code: normalizeProductCode(data.code || productSnap.id)
+    };
+    // 舊網址 #/item/編號：認到就跳去 internal ID 網址。
+    if (param !== product.id) {
+      history.replaceState(null, '', `#/item/${encodeURIComponent(product.id)}`);
+    }
+    const transactions = await loadProductTransactions(product);
     rememberParties(transactions.map(tx => tx.party));
-    detail = { code, product, transactions: sortTransactions(transactions), photoUrl: '', photoLoading: Boolean(product.photoId) };
+    detail = {
+      id: product.id, code: product.code, product, transactions,
+      photoUrl: '', photoLoading: Boolean(product.photoId)
+    };
     if (product.photoId) {
       loadPhoto(product).then(url => {
-        if (detail && detail.code === code) {
+        if (detail && detail.id === product.id) {
           detail.photoUrl = url;
           detail.photoLoading = false;
           renderDetail();
         }
       }).catch(error => {
         console.error(error);
-        if (detail && detail.code === code) { detail.photoLoading = false; renderDetail(); }
+        if (detail && detail.id === product.id) { detail.photoLoading = false; renderDetail(); }
       });
     }
   }
@@ -2196,7 +2259,7 @@ if (typeof document !== 'undefined') {
       if (!isAdmin()) { location.hash = isPrintOnly() ? '#/print' : '#/'; return; }
       window.scrollTo({ top: 0 });
     } else {
-      if (!detail || detail.code !== route.code) {
+      if (!detail || (detail.id !== route.code && detail.code !== normalizeProductCode(route.code))) {
         els.detailView.innerHTML = '<div class="empty-state"><h3>載入中…</h3></div>';
         try {
           await loadDetail(route.code);
@@ -2263,7 +2326,7 @@ if (typeof document !== 'undefined') {
     }
     // 清單只顯示文字摘要，唔讀相；撳入詳情先載入相片。
     els.productGrid.innerHTML = rows.map(s => `
-      <button type="button" class="product-card" data-open-product="${escapeHtml(s.code)}" aria-label="查看 ${escapeHtml(s.name)}">
+      <button type="button" class="product-card" data-open-product="${escapeHtml(s.id)}" aria-label="查看 ${escapeHtml(s.name)}">
         <div class="card-body">
           <div class="card-meta"><span>${escapeHtml(s.code)}</span><span>${escapeHtml(s.category)}${s.photoId ? ' · 有相' : ''}</span></div>
           <h3>${escapeHtml(s.name)}</h3>
@@ -2298,7 +2361,7 @@ if (typeof document !== 'undefined') {
   function renderDetail() {
     if (!detail) return;
     const product = detail.product;
-    const code = detail.code;
+    const code = detail.id;
     const totals = {
       totalIn: product.totalIn || 0, totalOut: product.totalOut || 0,
       balance: product.balance || 0, reserved: product.reserved || 0,
@@ -2395,15 +2458,16 @@ if (typeof document !== 'undefined') {
   /* ---------- 貨品新增／編輯／刪除 ---------- */
 
   function suggestedProductCode() {
-    const numbers = [...summaries.keys()].map(code => {
+    const numbers = [...summaries.values()].map(s => s.code).map(code => {
       const match = String(code).match(/^C(\d+)$/i);
       return match ? Number(match[1]) : 0;
     });
     return `C${String(Math.max(0, ...numbers) + 1).padStart(3, '0')}`;
   }
 
-  function openProductForm(code = '') {
-    const product = code && detail && detail.code === code ? detail.product : null;
+  function openProductForm(id = '') {
+    if (legacyBlocked()) return;
+    const product = id && detail && detail.id === id ? detail.product : null;
     const categories = [...new Set([...summaries.values()].map(s => s.category).filter(Boolean))];
     openModal(product ? '編輯貨品' : '新增貨品', `
       <form id="productForm">
@@ -2412,7 +2476,7 @@ if (typeof document !== 'undefined') {
             <label for="productCode">貨品編號（可留空自動編）</label>
             <input id="productCode" maxlength="20" autocomplete="off"
               value="${escapeHtml(product?.code || '')}" placeholder="例如 ${suggestedProductCode()}，留空自動編">
-            <small id="productCodeHint">編號可以改，但全系統必須獨一無二；英文字母、數字、- _，唔可以有空格或 /。${product && !isAdmin() ? '改編號要管理員做（要搬交易記錄）。' : ''}</small>
+            <small id="productCodeHint">編號可以任改，但全系統必須獨一無二；英文字母、數字、- _，唔可以有空格或 /。改編號唔影響交易記錄。</small>
           </div>
           <div class="field">
             <label for="productCategory">分類</label>
@@ -2447,14 +2511,14 @@ if (typeof document !== 'undefined') {
       }
       if (product && typed === normalizeProductCode(product.code)) return;
       try {
-        const snap = await db.collection('products').doc(typed).get();
-        if (!snap.exists) { hint.textContent = `編號 ${typed} 未有人用，可以用。`; showFormError(''); return; }
-        const data = snap.data() || {};
-        if (data.active === false) {
-          hint.textContent = `⚠ ${deletedRecordText({ ...data, code: typed })}重用要確認，舊交易／相片會封存，唔會同新貨撈埋。`;
+        const all = await loadAllProducts();
+        const owner = [...all.values()].find(x => x.code === typed && (!product || x.id !== product.id));
+        if (!owner) { hint.textContent = `編號 ${typed} 未有人用，可以用。`; showFormError(''); return; }
+        if (owner.active === false) {
+          hint.textContent = `⚠ ${deletedRecordText(owner)}重用要確認，舊紀錄會原封不動保留，唔會同新貨撈埋。`;
           showFormError('');
         } else {
-          showFormError(`編號 ${typed} 已經俾「${data.name || ''}」用緊，唔可以重複。`);
+          showFormError(`編號 ${typed} 已經俾「${owner.name || ''}」用緊，唔可以重複。`);
         }
       } catch { /* 儲存嗰陣會再 check */ }
     });
@@ -2469,46 +2533,41 @@ if (typeof document !== 'undefined') {
         return showFormError('貨品編號唔啱格式（英文字母、數字、- _，唔可以有空格或 /，最多 20 個字元）。');
       }
       const renaming = Boolean(product) && newCode && newCode !== normalizeProductCode(product.code);
-      if (renaming && !isAdmin()) {
-        return showFormError('改貨品編號要管理員做：要將交易記錄、相片同摘要一併搬去新編號，現有權限規則唔俾編輯員刪舊編號記錄。請搵管理員改，或者保持原編號儲存其他資料。');
-      }
       $('#productSubmitBtn').disabled = true;
       try {
         await withLoading('儲存中…', async () => {
           const all = await loadAllProducts();
           if (!newCode) {
             newCode = product ? normalizeProductCode(product.code)
-              : nextProductCode([...all.values()].filter(x => x.active !== false).map(x => x.code), [...all.keys()]);
+              : nextProductCode([...all.values()].filter(x => x.active !== false).map(x => x.code),
+                [...all.values()].map(x => x.code));
           }
-          const collision = all.get(newCode);
-          const isSelf = product && newCode === normalizeProductCode(product.code);
+          const collision = [...all.values()].find(x => x.code === newCode);
+          const isSelf = product && collision && collision.id === product.id;
           let reuseDeleted = null;
           if (collision && !isSelf) {
             if (collision.active !== false) {
               throw new Error(`編號 ${newCode} 已經俾「${collision.name || ''}」用緊，唔可以重複。`);
             }
             reuseDeleted = collision;
-            if (!confirm(`⚠ ${deletedRecordText(collision)}\n\n確定重用編號 ${newCode}？舊交易同相片會封存隔離，唔會復活或者同新貨撈埋；新貨由零開始。`)) {
+            if (!confirm(`⚠ ${deletedRecordText(collision)}\n\n確定重用編號 ${newCode}？舊紀錄會原封不動保留，唔會同新貨撈埋；新貨由零開始。`)) {
               throw new Error('已取消重用已刪除編號。');
             }
           }
-          if (renaming && !confirm(`確定將編號 ${product.code} 改做 ${newCode}？交易記錄、相片同清單摘要會一併搬過去，結存不變。`)) {
-            throw new Error('已取消改編號。');
-          }
-          if (product && renaming) {
-            await renameProduct(product, { name, category, unit }, newCode, reuseDeleted);
-          } else if (product) {
-            await updateProduct(product, { name, category, unit });
+          if (product) {
+            await updateProduct(product, { code: newCode, name, category, unit });
           } else {
-            await createProduct({ code: newCode, name, category, unit }, reuseDeleted);
+            await createProduct({ code: newCode, name, category, unit });
           }
         });
         closeModal();
-        if (!product || renaming) {
+        if (!product) {
+          const created = summaryByCode(newCode);
           detail = null;
-          location.hash = `#/item/${encodeURIComponent(newCode)}`;
-          showToast(renaming ? `編號已改做 ${newCode}，交易記錄已一併搬過去。` : '貨品已新增，可以入去上載相片。');
+          location.hash = `#/item/${encodeURIComponent(created?.id || newCode)}`;
+          showToast('貨品已新增，可以入去上載相片。');
         } else {
+          detail.code = newCode;
           renderDetail();
           showToast('貨品資料已更新。');
         }
@@ -2519,152 +2578,75 @@ if (typeof document !== 'undefined') {
     });
   }
 
-  async function createProduct({ code, name, category, unit }, reuseDeleted = null) {
+  async function createProduct({ code, name, category, unit }) {
     code = normalizeProductCode(code);
+    const id = makeProductId();
     const shardId = chooseShard(shardCounts);
     const product = {
-      code, name, category, unit, shardId,
+      id, code, name, category, unit, shardId,
       photoId: '', photoVersion: 0,
       totalIn: 0, totalOut: 0, balance: 0, reserved: 0, available: 0,
       active: true
     };
-    if (reuseDeleted) {
-      // 先封存舊歷史，再覆寫已刪除貨品 doc 做乾淨新貨。
-      const { ops } = await archiveDeletedHistoryOps(code);
-      ops.push(batch => batch.set(db.collection('products').doc(code), {
+    await db.runTransaction(async t => {
+      const shardRef = db.collection('summaryShards').doc(shardId);
+      const shardSnap = await t.get(shardRef);
+      t.set(db.collection('products').doc(id), {
         ...product, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
-      }));
+      });
       const summary = summaryFromProduct(product);
-      const shardExists = Object.prototype.hasOwnProperty.call(shardCounts, shardId);
-      ops.push(batch => {
-        const ref = db.collection('summaryShards').doc(shardId);
-        if (shardExists) batch.update(ref, { [`items.${code}`]: summary, updatedAt: serverTimestamp() });
-        else batch.set(ref, { items: { [code]: summary }, updatedAt: serverTimestamp() });
-      });
-      await commitOps(ops);
-    } else {
-      await db.runTransaction(async t => {
-        const productRef = db.collection('products').doc(code);
-        const shardRef = db.collection('summaryShards').doc(shardId);
-        const [productSnap, shardSnap] = await Promise.all([t.get(productRef), t.get(shardRef)]);
-        if (productSnap.exists) {
-          const data = productSnap.data() || {};
-          throw new Error(data.active === false
-            ? `${deletedRecordText({ ...data, code })}重用要先確認警告。`
-            : `編號 ${code} 已經俾「${data.name || ''}」用緊，唔可以重複。`);
-        }
-        t.set(productRef, { ...product, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-        const summary = summaryFromProduct(product);
-        if (shardSnap.exists) {
-          t.update(shardRef, { [`items.${code}`]: summary, updatedAt: serverTimestamp() });
-        } else {
-          t.set(shardRef, { items: { [code]: summary }, updatedAt: serverTimestamp() });
-        }
-      });
-    }
-    summaries.set(code, summaryFromProduct(product));
+      if (shardSnap.exists) t.update(shardRef, { [`items.${id}`]: summary, updatedAt: serverTimestamp() });
+      else t.set(shardRef, { items: { [id]: summary }, updatedAt: serverTimestamp() });
+    });
+    summaries.set(id, summaryFromProduct(product));
     shardCounts[shardId] = (shardCounts[shardId] || 0) + 1;
     els.seedBanner.hidden = true;
+    return product;
   }
 
+  // 改編號只係改 code 欄位（internal ID 不變），交易／相片完全唔使搬。
   async function updateProduct(product, fields) {
     const updated = { ...product, ...fields };
     await db.runTransaction(async t => {
-      const productRef = db.collection('products').doc(product.code);
+      const productRef = db.collection('products').doc(product.id);
       const shardRef = db.collection('summaryShards').doc(product.shardId);
       const shardSnap = await t.get(shardRef);
       t.update(productRef, { ...fields, updatedAt: serverTimestamp() });
       const summary = summaryFromProduct(updated);
       if (shardSnap.exists) {
-        t.update(shardRef, { [`items.${product.code}`]: summary, updatedAt: serverTimestamp() });
+        const shardFields = { [`items.${product.id}`]: summary, updatedAt: serverTimestamp() };
+        if (product.id === product.code && fields.code && fields.code !== product.code) {
+          shardFields[`items.${product.code}`] = firebase.firestore.FieldValue.delete();
+        }
+        t.update(shardRef, shardFields);
       } else {
-        t.set(shardRef, { items: { [product.code]: summary }, updatedAt: serverTimestamp() });
+        t.set(shardRef, { items: { [product.id]: summary }, updatedAt: serverTimestamp() });
       }
     });
     detail.product = updated;
-    summaries.set(product.code, summaryFromProduct(updated));
+    detail.code = updated.code;
+    summaries.set(product.id, summaryFromProduct(updated));
   }
 
-  // 改編號（管理員）：新 doc + 交易 productCode + 相片 productCode + shard 摘要
-  // 一併搬，舊 doc 最後刪。交易唔多就用 Firestore transaction 一次過；
-  // 太多就分批（commitOps 會報告部分完成）。
-  async function renameProduct(product, fields, newCode, reuseDeleted = null) {
-    if (!isAdmin()) throw new Error('改貨品編號要管理員做。');
-    const oldCode = normalizeProductCode(product.code);
-    newCode = normalizeProductCode(newCode);
-    const [targetSnap, txSnap] = await Promise.all([
-      db.collection('products').doc(newCode).get(),
-      db.collection('transactions').where('productCode', '==', oldCode).get()
-    ]);
-    if (targetSnap.exists && (targetSnap.data() || {}).active !== false) {
-      throw new Error(`編號 ${newCode} 已經俾「${(targetSnap.data() || {}).name || ''}」用緊，唔可以重複。`);
-    }
-    const txIds = [];
-    txSnap.forEach(doc => txIds.push(doc.id));
-    const updated = { ...product, ...fields, code: newCode };
-    const summary = summaryFromProduct(updated);
-    const archive = targetSnap.exists ? await archiveDeletedHistoryOps(newCode) : { ops: [] };
-    const ops = [...archive.ops];
-    ops.push(batch => batch.set(db.collection('products').doc(newCode), {
-      ...updated, updatedAt: serverTimestamp()
-    }));
-    for (const id of txIds) {
-      ops.push(batch => batch.update(db.collection('transactions').doc(id), {
-        productCode: newCode, updatedAt: serverTimestamp()
-      }));
-    }
-    if (product.photoId) {
-      ops.push(batch => batch.update(db.collection('photos').doc(product.photoId), {
-        productCode: newCode, updatedBy: currentUser.uid, updatedAt: serverTimestamp()
-      }));
-    }
-    ops.push(batch => batch.update(db.collection('summaryShards').doc(product.shardId), {
-      [`items.${oldCode}`]: firebase.firestore.FieldValue.delete(),
-      [`items.${newCode}`]: summary,
-      updatedAt: serverTimestamp()
-    }));
-    ops.push(batch => batch.delete(db.collection('products').doc(oldCode)));
-    if (ops.length <= 450) {
-      await db.runTransaction(async t => {
-        const batch = {
-          set: (ref, data) => t.set(ref, data),
-          update: (ref, data) => t.update(ref, data),
-          delete: ref => t.delete(ref)
-        };
-        for (const op of ops) op(batch);
-      });
-    } else {
-      await commitOps(ops);
-    }
-    summaries.delete(oldCode);
-    summaries.set(newCode, summary);
-    if (detail && detail.code === oldCode) {
-      detail = {
-        ...detail, code: newCode, product: updated,
-        transactions: detail.transactions.map(tx => ({ ...tx, productCode: newCode }))
-      };
-    }
-  }
-
-  async function deleteProduct(code) {
+  async function deleteProduct(id) {
     const product = detail.product;
-    if (!confirm(`確定刪除貨品「${product.name}」（${code}）？貨品會喺清單消失，交易記錄會保留喺資料庫。`)) return;
+    if (!confirm(`確定刪除貨品「${product.name}」（${product.code}）？貨品會喺清單消失，交易記錄會保留喺資料庫。`)) return;
     try {
       await withLoading('刪除中…', async () => {
         await db.runTransaction(async t => {
-          const productRef = db.collection('products').doc(code);
+          const productRef = db.collection('products').doc(product.id);
           const shardRef = db.collection('summaryShards').doc(product.shardId);
           const shardSnap = await t.get(shardRef);
           t.update(productRef, { active: false, updatedAt: serverTimestamp() });
           if (shardSnap.exists) {
             t.update(shardRef, {
-              [`items.${code}`]: firebase.firestore.FieldValue.delete(),
+              [`items.${product.id}`]: firebase.firestore.FieldValue.delete(),
               updatedAt: serverTimestamp()
             });
           }
         });
       });
-      summaries.delete(code);
+      summaries.delete(product.id);
       if (shardCounts[product.shardId]) shardCounts[product.shardId] -= 1;
       detail = null;
       location.hash = '#/';
@@ -2683,6 +2665,7 @@ if (typeof document !== 'undefined') {
   }
 
   function openTransactionForm(txId = '') {
+    if (legacyBlocked()) return;
     const product = detail.product;
     const tx = txId ? detail.transactions.find(t => t.id === txId) : null;
     const selectedType = tx?.type || 'in';
@@ -2744,7 +2727,7 @@ if (typeof document !== 'undefined') {
   // kind: add / edit / delete。product 總數 + shard 摘要 + 交易文件同一個 transaction 寫。
   async function mutateTransaction(kind, candidate, oldTx) {
     const product = detail.product;
-    const code = product.code;
+    const code = product.id;
     let savedTx = null;
     await db.runTransaction(async t => {
       const productRef = db.collection('products').doc(code);
@@ -2765,9 +2748,9 @@ if (typeof document !== 'undefined') {
 
       if (kind === 'add') {
         const txRef = db.collection('transactions').doc();
-        savedTx = { id: txRef.id, productCode: code, ...candidate, createdBy: currentUser.uid, createdAt: new Date() };
+        savedTx = { id: txRef.id, productId: product.id, productCode: product.code, ...candidate, createdBy: currentUser.uid, createdAt: new Date() };
         t.set(txRef, {
-          productCode: code, ...candidate,
+          productId: product.id, productCode: product.code, ...candidate,
           createdBy: currentUser.uid,
           createdAt: serverTimestamp(), updatedAt: serverTimestamp()
         });
@@ -2780,13 +2763,13 @@ if (typeof document !== 'undefined') {
         t.delete(db.collection('transactions').doc(oldTx.id));
       }
 
-      const updatedProduct = { ...current, code, ...totals };
+      const updatedProduct = { ...current, id: product.id, code: product.code, ...totals };
       t.update(productRef, { ...totals, updatedAt: serverTimestamp() });
       const summary = summaryFromProduct(updatedProduct);
       if (shardSnap.exists) {
-        t.update(shardRef, { [`items.${code}`]: summary, updatedAt: serverTimestamp() });
+        t.update(shardRef, { [`items.${product.id}`]: summary, updatedAt: serverTimestamp() });
       } else {
-        t.set(shardRef, { items: { [code]: summary }, updatedAt: serverTimestamp() });
+        t.set(shardRef, { items: { [product.id]: summary }, updatedAt: serverTimestamp() });
       }
       detail.product = updatedProduct;
       summaries.set(code, summary);
@@ -2931,15 +2914,15 @@ if (typeof document !== 'undefined') {
     throw new Error('相片壓縮後仍然太大，請用細啲嘅相再試。');
   }
 
-  async function uploadPhoto(file, code) {
+  async function uploadPhoto(file, id) {
     const product = detail.product;
     const encoded = await withLoading('壓縮相片中…（首次上載要載入壓縮器）', () => encodePhoto(file));
     if (encoded.bytes.length >= PHOTO_HARD_LIMIT) throw new Error('相片太大，唔可以上載。');
-    const photoId = product.photoId || `photo-${code}`;
+    const photoId = product.photoId || `photo-${product.id}`;
     const version = (product.photoVersion || 0) + 1;
     await withLoading('上載相片中…', async () => {
       await db.collection('photos').doc(photoId).set({
-        productCode: code,
+        productId: product.id, productCode: product.code,
         bytes: firebase.firestore.Blob.fromUint8Array(encoded.bytes),
         mime: encoded.mime,
         width: encoded.width,
@@ -2952,18 +2935,18 @@ if (typeof document !== 'undefined') {
       await db.runTransaction(async t => {
         const shardRef = db.collection('summaryShards').doc(product.shardId);
         const shardSnap = await t.get(shardRef);
-        t.update(db.collection('products').doc(code), {
+        t.update(db.collection('products').doc(product.id), {
           photoId, photoVersion: version, updatedAt: serverTimestamp()
         });
         const summary = summaryFromProduct(updated);
         if (shardSnap.exists) {
-          t.update(shardRef, { [`items.${code}`]: summary, updatedAt: serverTimestamp() });
+          t.update(shardRef, { [`items.${product.id}`]: summary, updatedAt: serverTimestamp() });
         } else {
-          t.set(shardRef, { items: { [code]: summary }, updatedAt: serverTimestamp() });
+          t.set(shardRef, { items: { [product.id]: summary }, updatedAt: serverTimestamp() });
         }
       });
       detail.product = updated;
-      summaries.set(code, summaryFromProduct(updated));
+      summaries.set(product.id, summaryFromProduct(updated));
     });
     const blob = new Blob([encoded.bytes], { type: encoded.mime });
     detail.photoUrl = URL.createObjectURL(blob);
@@ -2973,7 +2956,7 @@ if (typeof document !== 'undefined') {
     showToast(`相片已上載（${Math.round(encoded.bytes.length / 1024)} KB）。`);
   }
 
-  async function removePhoto(code) {
+  async function removePhoto(id) {
     const product = detail.product;
     if (!confirm('確定移除呢張貨品相？')) return;
     try {
@@ -2983,18 +2966,18 @@ if (typeof document !== 'undefined') {
         await db.runTransaction(async t => {
           const shardRef = db.collection('summaryShards').doc(product.shardId);
           const shardSnap = await t.get(shardRef);
-          t.update(db.collection('products').doc(code), {
+          t.update(db.collection('products').doc(product.id), {
             photoId: '', photoVersion: version, updatedAt: serverTimestamp()
           });
           const summary = summaryFromProduct(updated);
           if (shardSnap.exists) {
-            t.update(shardRef, { [`items.${code}`]: summary, updatedAt: serverTimestamp() });
+            t.update(shardRef, { [`items.${product.id}`]: summary, updatedAt: serverTimestamp() });
           }
         });
       });
       detail.product = updated;
       detail.photoUrl = '';
-      summaries.set(code, summaryFromProduct(updated));
+      summaries.set(product.id, summaryFromProduct(updated));
       renderDetail();
       showToast('相片已移除。');
     } catch (error) {
@@ -3005,6 +2988,7 @@ if (typeof document !== 'undefined') {
   /* ---------- 首次匯入示範數據 ---------- */
 
   async function seedDemoData() {
+    if (legacyBlocked()) return;
     if (!confirm('匯入示範數據？會建立 13 件貨品、示範交易同 5 張相。')) return;
     try {
       await withLoading('匯入示範數據中…', async () => {
@@ -3012,26 +2996,29 @@ if (typeof document !== 'undefined') {
         const transactions = makeSeedTransactions();
         const batch = db.batch();
         const items = {};
+        const seedIds = {};
         for (const seed of SEED_PRODUCTS) {
+          const id = makeProductId();
+          seedIds[seed.code] = id;
           const productTx = transactions.filter(tx => tx.productCode === seed.code);
           const totals = computeTotals(productTx);
           const hasPhoto = Boolean(SEED_PHOTOS[seed.code]);
           const product = {
-            ...seed, shardId,
-            photoId: hasPhoto ? `photo-${seed.code}` : '',
+            id, ...seed, shardId,
+            photoId: hasPhoto ? `photo-${id}` : '',
             photoVersion: hasPhoto ? 1 : 0,
             ...totals, active: true
           };
-          batch.set(db.collection('products').doc(seed.code), {
+          batch.set(db.collection('products').doc(id), {
             ...product, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
           });
-          items[seed.code] = summaryFromProduct(product);
+          items[id] = summaryFromProduct(product);
         }
         const baseTime = Date.UTC(2026, 0, 1);
         for (const tx of transactions) {
           const { seq, ...fields } = tx;
           batch.set(db.collection('transactions').doc(), {
-            ...fields,
+            productId: seedIds[fields.productCode], ...fields,
             createdBy: currentUser.uid,
             createdAt: new Date(baseTime + seq * 60000),
             updatedAt: serverTimestamp()
@@ -3041,8 +3028,8 @@ if (typeof document !== 'undefined') {
           const response = await fetch(photoPath);
           if (!response.ok) throw new Error(`示範相片載入失敗：${code}`);
           const bytes = new Uint8Array(await response.arrayBuffer());
-          batch.set(db.collection('photos').doc(`photo-${code}`), {
-            productCode: code,
+          batch.set(db.collection('photos').doc(`photo-${seedIds[code]}`), {
+            productId: seedIds[code], productCode: code,
             bytes: firebase.firestore.Blob.fromUint8Array(bytes),
             mime: 'image/jpeg',
             width: 495, height: 660,
@@ -3611,7 +3598,7 @@ if (typeof document !== 'undefined') {
     const rows = [[...PRODUCT_CSV_HEADERS]];
     const sorted = [...summaries.values()].sort((a, b) => String(a.code).localeCompare(String(b.code)));
     for (const s of sorted) {
-      rows.push([s.code, s.category, s.name, s.unit, s.totalIn, s.totalOut, s.balance, s.reserved, s.available]);
+      rows.push([s.code, s.category, s.name, s.unit, s.totalIn, s.totalOut, s.balance, s.reserved, s.available, validProductId(s.id) ? s.id : '']);
     }
     return rows;
   }
@@ -3621,15 +3608,19 @@ if (typeof document !== 'undefined') {
     const byProduct = new Map();
     snap.forEach(doc => {
       const tx = { id: doc.id, ...doc.data() };
-      if (!byProduct.has(tx.productCode)) byProduct.set(tx.productCode, []);
-      byProduct.get(tx.productCode).push(tx);
+      const key = tx.productId || summaryByCode(tx.productCode)?.id || tx.productCode;
+      if (!byProduct.has(key)) byProduct.set(key, []);
+      byProduct.get(key).push(tx);
     });
     const out = [[...TX_CSV_HEADERS]];
-    for (const code of [...byProduct.keys()].sort()) {
-      const name = summaries.get(code)?.name || '';
-      for (const tx of runningRows(byProduct.get(code))) {
-        out.push([code, name, tx.date, tx.docNo, tx.party, TYPE_LABELS[tx.type], tx.qty,
-          tx.balanceAfter, tx.reservedAfter, tx.availableAfter, tx.note, tx.id]);
+    for (const key of [...byProduct.keys()].sort((a, b) =>
+      String(summaries.get(a)?.code || a).localeCompare(String(summaries.get(b)?.code || b)))) {
+      const summary = summaries.get(key);
+      const code = summary?.code || byProduct.get(key)[0]?.productCode || key;
+      for (const tx of runningRows(byProduct.get(key))) {
+        out.push([code, summary?.name || '', tx.date, tx.docNo, tx.party, TYPE_LABELS[tx.type], tx.qty,
+          tx.balanceAfter, tx.reservedAfter, tx.availableAfter, tx.note, tx.id,
+          validProductId(key) ? key : '']);
       }
     }
     return out;
@@ -3660,7 +3651,7 @@ if (typeof document !== 'undefined') {
     const productRows = productCsvRows();
     const enc = new TextEncoder();
     const meta = {
-      app: 'inventory', version: 1,
+      app: 'inventory', version: 2,
       createdAt: new Date().toISOString(),
       products: productRows.length - 1,
       transactions: txRows.length - 1
@@ -3730,7 +3721,7 @@ if (typeof document !== 'undefined') {
           const snap = await db.collection('transactions').get();
           const existingTx = [];
           snap.forEach(doc => existingTx.push({ id: doc.id, ...doc.data() }));
-          return planTransactionImport(importRows, existingTx, new Set(summaries.keys()),
+          return planTransactionImport(importRows, existingTx, [...summaries.values()],
             fromBatch ? {
               codeHeader: '貨品編號或品名',
               resolveProduct: raw => resolveBatchProduct(raw, [...summaries.values()])
@@ -3767,7 +3758,7 @@ if (typeof document !== 'undefined') {
     const reuseHtml = reuseWarnings.length ? `
       <div class="import-warning" role="alert">
         <strong>⚠ 警告：重用已刪除貨品編號</strong>
-        <ul>${reuseWarnings.map(w => `<li>${escapeHtml(deletedRecordText(w))}重用後舊交易／相片會封存隔離，唔會復活或者同新貨撈埋，新貨由零開始。</li>`).join('')}</ul>
+        <ul>${reuseWarnings.map(w => `<li>${escapeHtml(deletedRecordText(w))}重用後舊紀錄原封不動保留，唔會同新貨撈埋，新貨由零開始。</li>`).join('')}</ul>
         <label class="import-confirm-check">
           <input type="checkbox" id="importReuseCheck">
           <span>我已核對，明白以上 ${reuseWarnings.length} 個編號係重用已刪除貨品編號</span>
@@ -3877,55 +3868,50 @@ if (typeof document !== 'undefined') {
   async function applyProductImport(plan, options = {}) {
     if (!isAdmin() && !(options.allowEditor && canEdit())) throw new Error('權限不足。');
     const ops = [];
-    // 重用已刪除編號：先封存舊交易／相片，新貨先覆寫 doc，歷史唔會復活。
-    for (const create of plan.creates) {
-      if (create.reuseDeleted) {
-        const archive = await archiveDeletedHistoryOps(create.code);
-        ops.push(...archive.ops);
-      }
-    }
     const counts = { ...shardCounts };
-    const shardSummaries = new Map(); // shardId -> { code: summary }
+    const shardSummaries = new Map();
     const queueSummary = summary => {
       if (!shardSummaries.has(summary.shardId)) shardSummaries.set(summary.shardId, {});
-      shardSummaries.get(summary.shardId)[summary.code] = summary;
+      shardSummaries.get(summary.shardId)[summary.id] = summary;
     };
     let seq = 0;
-    const queueTx = (productCode, tx) => {
+    const queueTx = (product, tx) => {
       seq += 1;
       const createdAt = new Date(Date.now() + seq);
       ops.push(batch => batch.set(db.collection('transactions').doc(), {
-        productCode, ...tx, createdBy: currentUser.uid,
-        createdAt, updatedAt: serverTimestamp()
+        productId: product.id, productCode: product.code, ...tx,
+        createdBy: currentUser.uid, createdAt, updatedAt: serverTimestamp()
       }));
     };
     for (const create of plan.creates) {
+      const id = create.id || makeProductId();
       const shardId = chooseShard(counts);
       counts[shardId] = (counts[shardId] || 0) + 1;
-      const totals = computeTotals(create.openingTx);
+      const totals = options.stripOpening ? emptyTotals() : computeTotals(create.openingTx);
       const product = {
-        code: create.code, name: create.name, category: create.category, unit: create.unit,
+        id, code: create.code, name: create.name, category: create.category, unit: create.unit,
         shardId, photoId: '', photoVersion: 0, ...totals, active: true
       };
-      ops.push(batch => batch.set(db.collection('products').doc(create.code), {
+      ops.push(batch => batch.set(db.collection('products').doc(id), {
         ...product, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
       }));
-      create.openingTx.forEach(tx => queueTx(create.code, tx));
+      if (!options.stripOpening) create.openingTx.forEach(tx => queueTx(product, tx));
       queueSummary(summaryFromProduct(product));
     }
     for (const update of plan.updates) {
-      const current = summaries.get(update.code);
+      const current = summaries.get(update.id);
+      if (!current) throw new Error(`貨品 ${update.oldCode || update.code} 唔存在，可能已被刪除。`);
       const totals = {
         totalIn: current.totalIn || 0, totalOut: current.totalOut || 0,
         balance: current.balance || 0, reserved: current.reserved || 0,
         available: current.available || 0
       };
-      for (const tx of update.adjustments) applyTransaction(totals, tx);
+      if (!options.stripAdjustments) for (const tx of update.adjustments) applyTransaction(totals, tx);
       const product = { ...current, ...update.fields, ...totals };
-      ops.push(batch => batch.update(db.collection('products').doc(update.code), {
+      ops.push(batch => batch.update(db.collection('products').doc(update.id), {
         ...update.fields, ...totals, updatedAt: serverTimestamp()
       }));
-      update.adjustments.forEach(tx => queueTx(update.code, tx));
+      if (!options.stripAdjustments) update.adjustments.forEach(tx => queueTx(product, tx));
       queueSummary(summaryFromProduct(product));
     }
     for (const [shardId, items] of shardSummaries) {
@@ -3934,7 +3920,7 @@ if (typeof document !== 'undefined') {
         const ref = db.collection('summaryShards').doc(shardId);
         if (exists) {
           const fields = { updatedAt: serverTimestamp() };
-          for (const [code, summary] of Object.entries(items)) fields[`items.${code}`] = summary;
+          for (const [id, summary] of Object.entries(items)) fields[`items.${id}`] = summary;
           batch.update(ref, fields);
         } else {
           batch.set(ref, { items, updatedAt: serverTimestamp() });
@@ -3966,15 +3952,15 @@ if (typeof document !== 'undefined') {
       }));
     }
     const shardSummaries = new Map();
-    for (const code of plan.affectedCodes) {
-      const current = summaries.get(code);
+    for (const id of plan.affectedIds) {
+      const current = summaries.get(id);
       if (!current) continue;
-      const totals = plan.finalTotals[code];
-      ops.push(batch => batch.update(db.collection('products').doc(code), {
+      const totals = plan.finalTotals[id];
+      ops.push(batch => batch.update(db.collection('products').doc(id), {
         ...totals, updatedAt: serverTimestamp()
       }));
       if (!shardSummaries.has(current.shardId)) shardSummaries.set(current.shardId, {});
-      shardSummaries.get(current.shardId)[code] = summaryFromProduct({ ...current, ...totals });
+      shardSummaries.get(current.shardId)[id] = summaryFromProduct({ ...current, ...totals });
     }
     for (const [shardId, items] of shardSummaries) {
       ops.push(batch => {
@@ -4015,9 +4001,16 @@ if (typeof document !== 'undefined') {
         const existingTx = [];
         snap.forEach(doc => existingTx.push({ id: doc.id, ...doc.data() }));
         // 交易入面可能有備份先有嘅新貨品編號，計劃嗰陣當佢哋存在（貨品嗰步會開）。
-        const backupCodes = new Set(productRows.slice(1).map(r => String(r[0] || '').trim().toUpperCase()));
+        const { index: pIndex } = csvHeaderIndex(productRows[0] || [], []);
+        const backupProducts = productRows.slice(1).map(r => ({
+          id: csvGet(r, pIndex, '系統ID') || normalizeProductCode(csvGet(r, pIndex, '貨品編號')),
+          code: normalizeProductCode(csvGet(r, pIndex, '貨品編號')),
+          name: csvGet(r, pIndex, '品名')
+        })).filter(x => x.code);
+        const knownIds = new Set([...summaries.keys()]);
         const txPlan = planTransactionImport(txRows, existingTx,
-          new Set([...summaries.keys(), ...backupCodes]));
+          [...summaries.values(), ...backupProducts.filter(x => !knownIds.has(x.id))],
+          { allowUnknownCodes: new Set(backupProducts.map(x => x.code)) });
         const allProducts = await loadAllProducts();
         const productPlan = planProductImport(productRows, allProducts, todayString());
         return { productRows, txPlan, productPlan, meta };
@@ -4043,6 +4036,11 @@ if (typeof document !== 'undefined') {
       warnings, reuseWarnings: productPlan.reuseWarnings || [], errors
     };
     openImportPreview('還原備份', plan, async () => {
+      // 先開貨／改名（唔入期初，避免同還原交易重複），再入交易，最後盤點調整就數。
+      if (productPlan.creates.length || productPlan.updates.length) {
+        await applyProductImport(productPlan, { stripOpening: true, stripAdjustments: true });
+        await loadSummaries();
+      }
       if (txPlan.creates.length || txPlan.updates.length) await applyTransactionImport(txPlan);
       await loadSummaries();
       const freshProductPlan = planProductImport(productRows, await loadAllProducts(), todayString());
@@ -4071,6 +4069,82 @@ if (typeof document !== 'undefined') {
       hideWarnings: true,
       nothing
     });
+  }
+
+  /* ---------- 清空重置：舊格式唔遷移，成批清走（管理員） ----------
+   * 刪 products / transactions / photos / summaryShards，保留 users。
+   * 強制先下載備份 zip，兼要打「清空」確認。清完可以 seed 示範數據。 */
+  async function resetAllData() {
+    if (!isAdmin()) return;
+    try {
+      const counts = await withLoading('檢查數據中…', async () => {
+        const names = ['products', 'transactions', 'photos', 'summaryShards'];
+        const snaps = await Promise.all(names.map(n => db.collection(n).get()));
+        return Object.fromEntries(names.map((n, i) => [n, snaps[i].size]));
+      });
+      let backupDone = false;
+      openModal('清空全部存貨數據', `
+        <p>將會刪除：貨品 <strong>${counts.products}</strong> 件、交易 <strong>${counts.transactions}</strong> 筆、相片 <strong>${counts.photos}</strong> 張、摘要 ${counts.summaryShards} 包。<strong>用戶帳號會保留。</strong></p>
+        <p>舊格式數據唔會遷移去 internal ID 新格式；清空後可以匯入示範數據，或者由空白開始。呢個動作冇得復原（除非用備份還原）。</p>
+        <div class="import-backup" role="alert">
+          <strong>⛔ 清空前必須先下載備份</strong>
+          <p>下載目前數據嘅備份 zip 先可以清空。</p>
+          <button type="button" class="btn btn-primary" id="resetBackupBtn">⬇ 下載備份 zip</button>
+          <p class="import-backup-status" id="resetBackupStatus">未下載備份，清空掣暫時唔俾撳。</p>
+        </div>
+        <label class="field"><span>打「清空」兩個字確認</span>
+          <input id="resetConfirmText" autocomplete="off" placeholder="清空"></label>
+        <div class="form-error" id="formError"></div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>
+          <button type="button" class="btn btn-primary" id="resetApplyBtn" disabled>清空全部數據</button>
+        </div>`);
+      const refresh = () => {
+        $('#resetApplyBtn').disabled = !(backupDone
+          && $('#resetConfirmText').value.trim() === '清空');
+      };
+      $('#resetConfirmText').addEventListener('input', refresh);
+      $('#resetBackupBtn').addEventListener('click', async event => {
+        event.target.disabled = true;
+        try {
+          await downloadImportBackup();
+          backupDone = true;
+          event.target.textContent = '✓ 已下載備份';
+          $('#resetBackupStatus').textContent = '備份已下載，打「清空」確認後可以清空。';
+          refresh();
+        } catch (error) {
+          event.target.disabled = false;
+          showFormError(`備份下載失敗：${friendlyError(error)}`);
+        }
+      });
+      $('#resetApplyBtn').addEventListener('click', async event => {
+        if (!backupDone || $('#resetConfirmText').value.trim() !== '清空') return;
+        event.target.disabled = true;
+        try {
+          await withLoading('清空中…', async () => {
+            for (const name of ['transactions', 'photos', 'products', 'summaryShards']) {
+              const snap = await db.collection(name).get();
+              const ops = [];
+              snap.forEach(doc => ops.push(batch => batch.delete(
+                db.collection(name).doc(doc.id))));
+              await commitOps(ops);
+            }
+          });
+          closeModal();
+          detail = null;
+          sessionStorage.removeItem('inventory.seedDismissed');
+          await loadSummaries();
+          render();
+          els.resetStatus.textContent = '✓ 已清空全部存貨數據（用戶保留）。可以返清單匯入示範數據，或者由空白開始。';
+          showToast('已清空全部存貨數據。');
+        } catch (error) {
+          showFormError(`清空中途失敗，可以再撳一次繼續：${friendlyError(error)}`);
+          event.target.disabled = false;
+        }
+      });
+    } catch (error) {
+      alert(friendlyError(error));
+    }
   }
 
   /* ---------- 批量輸入（管理員／可編輯） ----------
@@ -4161,7 +4235,7 @@ if (typeof document !== 'undefined') {
           <button type="button" class="batch-tab ${state.tab === 'transactions' ? 'active' : ''}" data-batch-action="tab" data-tab="transactions">批量交易（一張單）</button>
         </div>
         <div ${state.tab === 'products' ? '' : 'hidden'}>
-          <p class="form-hint">第一欄係品名，Excel copy 嘅行直接 paste 入第一格就對位（例：紙杯、紙杯、@500pcs、20、3）。最後一欄貨品編號可填可留空：留空自動編獨一無二編號；填現有編號會更新嗰件舊貨（預覽會警告，改結存要先下載備份）；填新編號就用嗰個開新貨；填已刪除貨品編號會出警告要確認，舊交易／相片會封存唔會撈埋。批量貨品範本同呢個表同一欄位，填完直接喺呢度「上載批量範本 CSV」就得。匯出／匯入檔唔好喺呢度上載，要去備份／匯入頁；留意喺匯出檔改編號唔係改名，系統會當另一件貨對照，要改編號請喺貨品詳情頁編輯。</p>
+          <p class="form-hint">第一欄係品名，Excel copy 嘅行直接 paste 入第一格就對位（例：紙杯、紙杯、@500pcs、20、3）。最後一欄貨品編號可填可留空：留空自動編獨一無二編號；填現有編號會更新嗰件舊貨（預覽會警告，改結存要先下載備份）；填新編號就用嗰個開新貨；填已刪除貨品編號會出警告要確認，舊紀錄原封不動保留唔會撈埋。批量貨品範本同呢個表同一欄位，填完直接喺呢度「上載批量範本 CSV」就得。匯出／匯入檔唔好喺呢度上載，要去備份／匯入頁；匯出檔有系統ID認行，喺匯出檔改編號會真係改名，唔好改系統ID欄。</p>
           <div class="batch-scroll"><table class="batch-table">
             <thead><tr><th>行</th><th>品名</th><th>分類</th><th>包裝／單位</th><th>期初結存</th><th>期初留貨</th><th>貨品編號（可留空）</th><th></th></tr></thead>
             <tbody>${productRows}</tbody>
@@ -4205,6 +4279,7 @@ if (typeof document !== 'undefined') {
   }
 
   async function previewBatchProducts() {
+    if (legacyBlocked()) return;
     if (!canEdit()) return;
     const state = loadBatchState();
     const filled = state.products.filter(row => !batchProductRowBlank(row));
@@ -4221,7 +4296,7 @@ if (typeof document !== 'undefined') {
       const code = row[0];
       const create = plan.creates.find(c => c.code === code);
       const status = create
-        ? (create.reuseDeleted ? `⚠ 重用已刪除編號 ${code}（新貨，舊歷史會封存）` : `新貨（編號 ${code}）`)
+        ? (create.reuseDeleted ? `⚠ 重用已刪除編號 ${code}（新貨，舊紀錄保留）` : `新貨（編號 ${code}）`)
         : plan.updates.some(u => u.code === code) ? `⚠ 更新現有貨品 ${code}`
         : (plan.unchangedCodes || []).includes(code) ? `無變化（${code}）`
         : '有錯誤';
@@ -4239,6 +4314,7 @@ if (typeof document !== 'undefined') {
   }
 
   async function previewBatchTransactions() {
+    if (legacyBlocked()) return;
     if (!canEdit()) return;
     const state = loadBatchState();
     const plan = planBatchTransactions(state.txHeader, state.txLines, summaries);
@@ -4248,12 +4324,10 @@ if (typeof document !== 'undefined') {
       try {
         await withLoading('驗證交易中…', async () => {
           for (const aggregate of plan.aggregates) {
-            const snap = await db.collection('transactions')
-              .where('productCode', '==', aggregate.code).get();
-            const existing = [];
-            snap.forEach(doc => existing.push({ id: doc.id, ...doc.data() }));
+            const summary = summaries.get(aggregate.id);
+            const existing = summary ? await loadProductTransactions(summary) : [];
             const candidateSet = [...existing, ...plan.creates
-              .filter(tx => tx.productCode === aggregate.code)
+              .filter(tx => tx.productId === aggregate.id)
               .map((tx, i) => ({ id: `batch-new-${i}`, createdAt: new Date(Date.now() + i), ...tx }))];
             const error = validateTransactionSet(candidateSet);
             if (error) plan.errors.push(`貨品 ${aggregate.code}（${aggregate.name}）：按日期次序入完之後${error}`);
@@ -4330,13 +4404,13 @@ if (typeof document !== 'undefined') {
     }
     const shardSummaries = new Map();
     for (const aggregate of plan.aggregates) {
-      const current = summaries.get(aggregate.code);
+      const current = summaries.get(aggregate.id);
       if (!current) throw new Error(`貨品 ${aggregate.code} 唔存在，可能已被刪除。`);
-      ops.push(batch => batch.update(db.collection('products').doc(aggregate.code), {
+      ops.push(batch => batch.update(db.collection('products').doc(aggregate.id), {
         ...aggregate.after, updatedAt: serverTimestamp()
       }));
       if (!shardSummaries.has(current.shardId)) shardSummaries.set(current.shardId, {});
-      shardSummaries.get(current.shardId)[aggregate.code] =
+      shardSummaries.get(current.shardId)[aggregate.id] =
         summaryFromProduct({ ...current, ...aggregate.after });
     }
     for (const [shardId, items] of shardSummaries) {
@@ -4384,13 +4458,13 @@ if (typeof document !== 'undefined') {
       return;
     }
     try {
-      const snap = await db.collection('products').doc(typed).get();
-      if (!snap.exists) return;
-      const data = snap.data() || {};
-      if (data.active === false) {
-        alert(`⚠ ${deletedRecordText({ ...data, code: typed })}預覽嗰陣要確認先可以重用，舊交易／相片會封存。`);
+      const all = await loadAllProducts();
+      const owner = [...all.values()].find(x => x.code === typed);
+      if (!owner) return;
+      if (owner.active === false) {
+        alert(`⚠ ${deletedRecordText(owner)}預覽嗰陣要確認先可以重用，舊紀錄原封不動保留。`);
       } else {
-        alert(`編號 ${typed} 已存在（${data.name || ''}），提交會更新現有貨品，唔會開新貨。`);
+        alert(`編號 ${typed} 已存在（${owner.name || ''}），提交會更新現有貨品，唔會開新貨。`);
       }
     } catch { /* 預覽嗰陣會再 check */ }
   });
@@ -4529,7 +4603,7 @@ if (typeof document !== 'undefined') {
     const actionButton = event.target.closest('[data-action]');
     if (!actionButton) return;
     const action = actionButton.dataset.action;
-    const code = actionButton.dataset.code || (detail && detail.code) || '';
+    const code = actionButton.dataset.code || (detail && detail.id) || '';
     if (action === 'back') location.hash = '#/';
     if (action === 'close-modal') closeModal();
     if (action === 'add-transaction') openTransactionForm();
@@ -4540,7 +4614,7 @@ if (typeof document !== 'undefined') {
     if (action === 'add-user') openUserForm();
     if (action === 'remove-user') removeUser(actionButton.dataset.id, actionButton.dataset.name);
     if (action === 'upload-photo') {
-      photoTargetCode = code;
+      photoTargetId = code;
       els.photoInput.value = '';
       els.photoInput.click();
     }
@@ -4598,6 +4672,8 @@ if (typeof document !== 'undefined') {
     const file = els.zipInput.files[0];
     if (file) handleBackupFile(file);
   });
+  els.resetBtn.addEventListener('click', resetAllData);
+  els.legacyResetBtn.addEventListener('click', () => { location.hash = '#/backup'; });
   els.backupDownloadBtn.addEventListener('click', async () => {
     if (!isAdmin()) return;
     els.backupDownloadBtn.disabled = true;
@@ -4651,9 +4727,9 @@ if (typeof document !== 'undefined') {
   }
   els.photoInput.addEventListener('change', async () => {
     const file = els.photoInput.files[0];
-    if (!file || !detail || detail.code !== photoTargetCode) return;
+    if (!file || !detail || detail.id !== photoTargetId) return;
     try {
-      await uploadPhoto(file, photoTargetCode);
+      await uploadPhoto(file, photoTargetId);
     } catch (error) {
       alert(friendlyError(error));
     }

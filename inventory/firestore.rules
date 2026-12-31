@@ -5,7 +5,7 @@ rules_version = '2';
 // 第一個 admin 要喺 Firebase Console 手動建立。
 // 資料結構：
 //   summaryShards/{shardId}  打包摘要（約 500 件/包），清單/搜尋用
-//   products/{code}          貨品主檔 + 累計總數
+//   products/{internalId}    貨品主檔 + 累計總數（internal ID 主鍵，code 係唯一可改欄位）
 //   transactions/{id}        交易記錄（source of truth）
 //   photos/{photoId}         相片 AVIF bytes，同貨品分開存，撳入先讀
 
@@ -41,11 +41,13 @@ service cloud.firestore {
 
     function validProduct(data) {
       return data.keys().hasOnly([
+          'id',
           'code', 'name', 'category', 'unit', 'shardId',
           'photoId', 'photoVersion',
           'totalIn', 'totalOut', 'balance', 'reserved', 'available',
           'active', 'createdAt', 'updatedAt'
         ])
+        && data.id is string && data.id.matches('p_[A-Za-z0-9_-]{8,60}')
         && data.code is string && data.code.size() > 0 && data.code.size() <= 20
         && data.name is string && data.name.size() > 0 && data.name.size() <= 80
         && data.category is string && data.category.size() <= 30
@@ -65,9 +67,10 @@ service cloud.firestore {
 
     function validTransaction(data) {
       return data.keys().hasOnly([
-          'productCode', 'type', 'date', 'docNo', 'party', 'qty', 'note',
+          'productId', 'productCode', 'type', 'date', 'docNo', 'party', 'qty', 'note',
           'createdBy', 'createdAt', 'updatedAt'
         ])
+        && data.productId is string && data.productId.matches('p_[A-Za-z0-9_-]{8,60}')
         && data.productCode is string && data.productCode.size() > 0 && data.productCode.size() <= 20
         && data.type in ['in', 'out', 'reserve', 'fulfill']
         && data.date is string && data.date.size() == 10
@@ -80,9 +83,10 @@ service cloud.firestore {
 
     function validPhoto(data) {
       return data.keys().hasOnly([
-          'productCode', 'bytes', 'mime', 'width', 'height',
+          'productId', 'productCode', 'bytes', 'mime', 'width', 'height',
           'version', 'updatedBy', 'updatedAt'
         ])
+        && data.productId is string && data.productId.matches('p_[A-Za-z0-9_-]{8,60}')
         && data.productCode is string && data.productCode.size() > 0 && data.productCode.size() <= 20
         && data.bytes is bytes && data.bytes.size() > 0 && data.bytes.size() < 1048576
         && data.mime in ['image/avif', 'image/webp', 'image/jpeg']
@@ -97,7 +101,7 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // 打包摘要：items 係 map（code -> 摘要），內容由 app 維護，rules 只驗外層。
+    // 打包摘要：items 係 map（internalId -> 摘要，摘要含 code），rules 只驗外層。
     match /summaryShards/{shardId} {
       allow read: if canRead();
       allow create, update: if canEdit()
@@ -106,14 +110,16 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    match /products/{productCode} {
+    match /products/{productDocId} {
       allow read: if canRead();
+      // doc ID 必須等於 internal ID；code 可以任改（唯一性由 app check）。
       allow create: if canEdit()
         && validProduct(request.resource.data)
-        && request.resource.data.code == productCode;
+        && request.resource.data.id == productDocId;
       allow update: if canEdit()
         && validProduct(request.resource.data)
-        && request.resource.data.code == resource.data.code;
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.id == productDocId;
       allow delete: if isAdmin();
     }
 
@@ -122,20 +128,24 @@ service cloud.firestore {
       allow create: if canEdit()
         && validTransaction(request.resource.data)
         && request.resource.data.createdBy == request.auth.uid;
-      // 改貨品編號／重用已刪除編號封存舊歷史，要搬交易 productCode：
-      // 只有管理員可以改 productCode，編輯員改其他欄位但唔可以搬交易。
+      // productId 係身份，唔可以改；productCode 只係快照，
+      // 貨品改編號唔需要搬交易。
       allow update: if canEdit()
         && validTransaction(request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
-        && (request.resource.data.productCode == resource.data.productCode || isAdmin());
+        && request.resource.data.productId == resource.data.productId;
       allow delete: if isAdmin();
     }
 
     match /photos/{photoId} {
       allow read: if canRead();
-      allow create, update: if canEdit()
+      allow create: if canEdit()
         && validPhoto(request.resource.data)
         && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if canEdit()
+        && validPhoto(request.resource.data)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.productId == resource.data.productId;
       allow delete: if isAdmin();
     }
 
