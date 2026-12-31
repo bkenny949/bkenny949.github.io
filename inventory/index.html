@@ -1058,6 +1058,9 @@ function buildPdfFromJpegs(pages) {
 
 const PRODUCT_CSV_HEADERS = ['貨品編號', '分類', '品名', '包裝／單位', '存入總數', '提出總數', '結存', '客戶留貨', '可用數量'];
 const TX_CSV_HEADERS = ['貨品編號', '品名', '日期', '單號', '供應商／客戶', '類型', '數量', '結存', '留貨', '可用數量', '備註', '交易ID'];
+// 範本跟批量表格次序：品名第一，冇編號欄——編號係系統身份，匯入嗰陣自動派（匯入認欄名，次序唔拘）。
+const PRODUCT_TEMPLATE_HEADERS = ['品名', '分類', '包裝／單位', '結存', '客戶留貨'];
+const TX_TEMPLATE_HEADERS = ['貨品編號', '日期', '單號', '供應商／客戶', '類型', '數量', '備註', '交易ID'];
 const TYPE_BY_LABEL = Object.fromEntries(Object.entries(TYPE_LABELS).map(([k, v]) => [v, k]));
 
 // RFC4180-ish parser：BOM、引號欄位、欄位內逗號／換行、CRLF 都處理。
@@ -1103,23 +1106,34 @@ function parseCsvNumber(text) {
 // existing: Map 或陣列，元素係 summary（code/name/category/unit/balance/reserved/...）
 // today: 'YYYY-MM-DD'，期初／調整交易日期。
 function planProductImport(rows, existing, today) {
-  const plan = { creates: [], updates: [], unchanged: 0, warnings: [], errors: [] };
+  const plan = { creates: [], updates: [], unchanged: 0, warnings: [], notices: [], errors: [] };
   if (!rows.length) { plan.errors.push('檔案係空嘅，冇任何行。'); return plan; }
-  const { index, missing } = csvHeaderIndex(rows[0], ['貨品編號', '品名', '結存', '客戶留貨']);
+  const { index, missing } = csvHeaderIndex(rows[0], ['品名', '結存', '客戶留貨']);
   if (missing.length) {
     plan.errors.push(`檔案缺少欄位：${missing.join('、')}。請用「匯出貨品 CSV」嘅檔案改，唔好刪欄。`);
     return plan;
   }
   const existingMap = existing instanceof Map ? existing : new Map((existing || []).map(s => [s.code, s]));
   const seen = new Set();
+  // 檔案入面手填嘅編號先預留，空白編號自動編嗰陣跳過，唔會撞。
+  const reservedCodes = rows.slice(1)
+    .map(row => csvGet(row, index, '貨品編號').toUpperCase()).filter(Boolean);
   rows.slice(1).forEach((row, i) => {
     const line = i + 2;
-    const code = csvGet(row, index, '貨品編號').toUpperCase();
+    let code = csvGet(row, index, '貨品編號').toUpperCase();
+    if (!code) {
+      code = nextProductCode(existingMap.keys(), [...reservedCodes, ...seen]);
+      reservedCodes.push(code);
+    }
     const name = csvGet(row, index, '品名');
     const category = csvGet(row, index, '分類') || '其他';
     const unit = csvGet(row, index, '包裝／單位');
-    const balance = parseCsvNumber(csvGet(row, index, '結存'));
-    const reserved = parseCsvNumber(csvGet(row, index, '客戶留貨'));
+    const balanceText = csvGet(row, index, '結存');
+    const reservedText = csvGet(row, index, '客戶留貨');
+    const current0 = existingMap.get(code);
+    // 結存／留貨留空：新貨當 0，舊貨保持現有數字（同批量表格一致）。
+    const balance = balanceText === '' ? (current0 ? (current0.balance || 0) : 0) : parseCsvNumber(balanceText);
+    const reserved = reservedText === '' ? (current0 ? (current0.reserved || 0) : 0) : parseCsvNumber(reservedText);
     const fail = msg => plan.errors.push(`第 ${line} 行${code ? `（${code}）` : ''}：${msg}`);
     if (!/^[A-Z0-9][A-Z0-9_-]{0,19}$/.test(code)) return fail('貨品編號唔啱格式（英文字母、數字、- _，最多 20 個字元）。');
     if (seen.has(code)) return fail('編號喺檔案入面重複出現。');
@@ -1131,6 +1145,9 @@ function planProductImport(rows, existing, today) {
     if (!Number.isFinite(balance) || balance < 0) return fail('結存必須係 0 或以上嘅數字。');
     if (!Number.isFinite(reserved) || reserved < 0) return fail('客戶留貨必須係 0 或以上嘅數字。');
     if (reserved > balance) return fail(`客戶留貨（${reserved}）唔可以多過結存（${balance}），可用數量會變負數。`);
+    // 同名提醒（唔阻擋）：編號先係身份，同名可能係重複開貨，俾用戶喺預覽核對。
+    const sameName = [...existingMap.values()].find(s => s.code !== code && String(s.name || '').trim() === name);
+    if (sameName) plan.notices.push(`第 ${line} 行「${name}」同現有貨品 ${sameName.code} 同名，確認係咪真係另一件貨。`);
 
     const current = existingMap.get(code);
     if (!current) {
@@ -1312,32 +1329,30 @@ function nextProductCode(existingCodes, reservedCodes = []) {
 const batchProductRowBlank = row => !row || ['code', 'name', 'category', 'unit', 'balance', 'reserved']
   .every(field => String(row[field] ?? '').trim() === '');
 
-// 批量貨品行 -> 貨品 CSV 行（連表頭）。編號留空自動編（寫返入 row.code 等用戶睇到）；
-// 新貨期初留空當 0；舊貨期初／分類／包裝留空即係保持現有，唔會誤改做 0。
+// 批量貨品行 -> 貨品 CSV 行（連表頭）。編號由系統派（寫返入 row.code 等預覽顯示）；
+// 期初留空當 0。
 function batchProductRowsToCsvRows(rows, existing) {
   const existingMap = existing instanceof Map ? existing : new Map((existing || []).map(s => [s.code, s]));
   const filled = (rows || []).filter(row => !batchProductRowBlank(row));
-  const reserved = filled.map(row => String(row.code || '').trim().toUpperCase()).filter(Boolean);
+  // 編號係系統身份，唔俾用戶填／改：批量表一律當新貨，逐行派新編號寫返 row.code 俾預覽顯示。
+  // 更新舊貨用貨品詳情頁，或者匯出 CSV（編號做身份對照）改完匯入。
+  const assigned = [];
   for (const row of filled) {
-    if (!String(row.code || '').trim()) {
-      row.code = nextProductCode(existingMap.keys(), reserved);
-      reserved.push(row.code);
-    }
+    row.code = nextProductCode(existingMap.keys(), assigned);
+    assigned.push(row.code);
   }
   const csvRows = [[...PRODUCT_CSV_HEADERS]];
   for (const row of filled) {
-    const code = String(row.code).trim().toUpperCase();
-    const current = existingMap.get(code);
     const balanceText = String(row.balance ?? '').trim();
     const reservedText = String(row.reserved ?? '').trim();
     csvRows.push([
-      code,
-      String(row.category || '').trim() || (current ? (current.category || '其他') : '其他'),
+      row.code,
+      String(row.category || '').trim() || '其他',
       String(row.name || '').trim(),
-      String(row.unit || '').trim() || (current ? (current.unit || '') : ''),
+      String(row.unit || '').trim(),
       '', '',
-      balanceText === '' ? (current ? (current.balance || 0) : 0) : balanceText,
-      reservedText === '' ? (current ? (current.reserved || 0) : 0) : reservedText,
+      balanceText === '' ? 0 : balanceText,
+      reservedText === '' ? 0 : reservedText,
       ''
     ]);
   }
@@ -1420,8 +1435,8 @@ function planBatchTransactions(header, lines, summaries) {
   return plan;
 }
 
-const productTemplateRows = () => [[...PRODUCT_CSV_HEADERS]];
-const transactionTemplateRows = () => [[...TX_CSV_HEADERS]];
+const productTemplateRows = () => [[...PRODUCT_TEMPLATE_HEADERS]];
+const transactionTemplateRows = () => [[...TX_TEMPLATE_HEADERS]];
 
 /* ---------------- 備份 ZIP（純邏輯） ----------------
  * 強制備份係一個 zip：products.csv + transactions.csv（含交易ID）+ meta.json。
@@ -1615,7 +1630,7 @@ if (typeof module !== 'undefined' && module.exports) {
     chooseShard, validateUsername, usernameToEmail, photoEncodeSteps, scaledSize,
     PRINT_STATUS_LABELS, PRINT_SORT_LABELS, filterPrintItems, printCriteriaText, printTotals,
     isIosDevice, printPdfFilename, buildPdfFromJpegs,
-    PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, parseCsv, parseCsvNumber,
+    PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, PRODUCT_TEMPLATE_HEADERS, TX_TEMPLATE_HEADERS, parseCsv, parseCsvNumber,
     planProductImport, planTransactionImport, txSignature,
     parseTsvPaste, nextProductCode, batchProductRowsToCsvRows,
     resolveBatchProduct, planBatchTransactions, productTemplateRows, transactionTemplateRows,
@@ -2210,8 +2225,8 @@ if (typeof document !== 'undefined') {
         <div class="form-grid">
           <div class="field">
             <label for="productCode">貨品編號</label>
-            <input id="productCode" required maxlength="20" value="${escapeHtml(product?.code || nextProductCode())}" ${product ? 'readonly' : ''}>
-            <small>${product ? '編號已連結交易記錄，唔可以更改。' : '例如 C014，必須獨一無二，只可以用英文字母、數字、- _。'}</small>
+            <input id="productCode" required maxlength="20" value="${escapeHtml(product?.code || nextProductCode())}" readonly>
+            <small>編號由系統派、獨一無二，已連結交易記錄，唔可以更改。</small>
           </div>
           <div class="field">
             <label for="productCategory">分類</label>
@@ -3402,7 +3417,9 @@ if (typeof document !== 'undefined') {
         <button type="button" class="btn btn-primary" id="importBackupBtn">⬇ 下載備份 zip</button>
         <p class="import-backup-status" id="importBackupStatus">未下載備份，確認匯入掣暫時唔俾撳。</p>
       </div>` : '';
-    const warnHtml = (options.introHtml || '') + (options.hideWarnings ? '' : warnings.length ? `
+    const notices = plan.notices || [];
+    const noticeHtml = notices.length ? `<div class="import-warning"><strong>提醒（唔阻擋匯入）</strong><ul>${notices.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul></div>` : '';
+    const warnHtml = (options.introHtml || '') + noticeHtml + (options.hideWarnings ? '' : warnings.length ? `
       <div class="import-warning" role="alert">
         <strong>⚠ 警告：有 ${warnings.length} 項結存／留貨數字會被改動</strong>
         <p>以下貨品嘅數字同系統現有記錄唔同，匯入會用「盤點調整」交易將結存／留貨就返 CSV 嘅數字。請逐項核對，唔係打錯先好確認：</p>
@@ -3741,7 +3758,7 @@ if (typeof document !== 'undefined') {
     els.batchProductList.innerHTML = [...summaries.values()]
       .sort((a, b) => String(a.code).localeCompare(String(b.code)))
       .map(s => `<option value="${escapeHtml(s.code)} ${escapeHtml(s.name)}"></option>`).join('');
-    const productFields = ['code', 'name', 'category', 'unit', 'balance', 'reserved'];
+    const productFields = ['name', 'category', 'unit', 'balance', 'reserved'];
     const productRows = state.products.map((row, i) => `
       <tr>
         <td data-label="行">${i + 1}</td>
@@ -3779,9 +3796,9 @@ if (typeof document !== 'undefined') {
           <button type="button" class="batch-tab ${state.tab === 'transactions' ? 'active' : ''}" data-batch-action="tab" data-tab="transactions">批量交易（一張單）</button>
         </div>
         <div ${state.tab === 'products' ? '' : 'hidden'}>
-          <p class="form-hint">編號留空會跟現有編號自動編（例如 C014）。新貨填期初結存／留貨；舊編號會更新品名／分類／包裝，期初欄留空即保持現有數字，填咗唔同數字會出警告、要先下載備份，先用盤點調整就數。</p>
+          <p class="form-hint">第一欄係品名，Excel copy 嘅行直接 paste 入第一格就對位（例：紙杯、紙杯、@500pcs、20、3）。貨品編號由系統自動派、獨一無二，唔可以填或者改，預覽會顯示派咗咩編號。批量表只開新貨；更新舊貨用貨品詳情頁，或者匯出 CSV 改完匯入（編號做身份對照）。貨品 CSV 範本同呢個表同一欄位，填完去備份頁匯入，結存／留貨留空當 0。</p>
           <div class="batch-scroll"><table class="batch-table">
-            <thead><tr><th>行</th><th>貨品編號</th><th>品名</th><th>分類</th><th>包裝／單位</th><th>期初結存</th><th>期初留貨</th><th></th></tr></thead>
+            <thead><tr><th>行</th><th>品名</th><th>分類</th><th>包裝／單位</th><th>期初結存</th><th>期初留貨</th><th></th></tr></thead>
             <tbody>${productRows}</tbody>
           </table></div>
           <div class="batch-actions">
@@ -3827,13 +3844,12 @@ if (typeof document !== 'undefined') {
     if (!filled.length) { alert('未有輸入任何貨品行。'); return; }
     const csvRows = batchProductRowsToCsvRows(state.products, summaries);
     saveBatchDraft();
-    renderBatch(); // 自動編號寫返入表格俾用戶睇
+    renderBatch();
     const plan = planProductImport(csvRows, summaries, todayString());
     const statusList = csvRows.slice(1).map(row => {
       const code = row[0];
-      const status = plan.creates.some(c => c.code === code) ? '新貨'
-        : summaries.has(code) ? '已存在（更新）' : '有錯誤';
-      return `<li>${escapeHtml(code)} ${escapeHtml(row[2])}：${status}</li>`;
+      const status = plan.creates.some(c => c.code === code) ? `新貨（系統編號 ${code}）` : '有錯誤';
+      return `<li>${escapeHtml(row[2])}：${status}</li>`;
     }).join('');
     openImportPreview('批量貨品預覽', plan, async () => {
       const message = await applyProductImport(plan, { allowEditor: true, label: '批量輸入' });
@@ -4028,7 +4044,7 @@ if (typeof document !== 'undefined') {
     if (!rows.length) return;
     const state = loadBatchState();
     const fields = isProduct
-      ? ['code', 'name', 'category', 'unit', 'balance', 'reserved']
+      ? ['name', 'category', 'unit', 'balance', 'reserved']
       : ['product', 'qty', 'note'];
     const startRow = Number(isProduct ? target.dataset.batchProduct : target.dataset.batchLine);
     const startCol = Math.max(0, fields.indexOf(target.dataset.field));
