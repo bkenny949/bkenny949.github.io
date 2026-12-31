@@ -565,15 +565,19 @@ body.print-only .drawer-sep { display: none; }
 .label-page { width:210mm; height:297mm; background:#fff; margin:0 auto 14px; padding:8.5mm 7.5mm;
   display:grid; grid-template-columns:repeat(3,65mm); grid-template-rows:repeat(8,35mm);
   box-shadow:var(--shadow); page:qr-labels; }
-.qr-label { border:.35mm dashed #999; display:flex; align-items:center; padding:2.5mm 3mm; gap:3mm; overflow:hidden; background:#fff; color:#3A2A20; }
-.qr-label .qrwrap { width:28mm; height:28mm; flex:0 0 28mm; }
+.qr-label { border:.35mm dashed #999; display:flex; align-items:center; padding:2mm 2.5mm; gap:2.5mm; overflow:hidden; background:#fff; color:#3A2A20; }
+.qr-label .qrwrap { width:27mm; height:27mm; flex:0 0 27mm; }
 .qr-svg { display:block; width:100%; height:100%; }
-.qr-label-info { flex:1; min-width:0; }
-.qr-label-code { font-size:15pt; font-weight:700; color:#C6531A; letter-spacing:.5px; line-height:1.1; }
-.qr-label-name { font-size:11.5pt; font-weight:600; line-height:1.25; margin-top:1mm;
-  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.qr-label-unit { font-size:9pt; color:#7A5C48; margin-top:.8mm; min-height:3.2mm; }
-.qr-label-brand { font-size:6.5pt; color:#177E63; letter-spacing:1.5px; margin-top:1.2mm; font-weight:700; }
+.qr-label-info { flex:1; min-width:0; max-height:100%; display:flex; flex-direction:column; justify-content:center; }
+.qr-label-code { font-size:15pt; font-weight:700; color:#C6531A; line-height:1.1; white-space:nowrap; }
+.qr-label-code.code-m { font-size:12.5pt; }
+.qr-label-code.code-l { font-size:10.5pt; }
+.qr-label-code.code-xl { font-size:9pt; }
+.qr-label-name { font-size:11.5pt; font-weight:600; line-height:1.2; margin-top:.8mm; overflow-wrap:anywhere; }
+.qr-label-name.name-m { font-size:10pt; }
+.qr-label-name.name-l { font-size:9pt; }
+.qr-label-unit { font-size:8.5pt; color:#7A5C48; margin-top:.6mm; line-height:1.15; }
+.qr-label-brand { font-size:6pt; color:#177E63; letter-spacing:1.5px; margin-top:.8mm; line-height:1.1; font-weight:700; }
 @page qr-labels { size:A4 portrait; margin:0; }
 @media print {
   body.label-preview-active .topbar, body.label-preview-active .tile-strip,
@@ -908,7 +912,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.5';
+const APP_VERSION = 'v1.0.6';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -4024,11 +4028,15 @@ if (typeof document !== 'undefined') {
   }
 
   function labelHtml(item) {
+    const codeLen = [...String(item.code || '')].length;
+    const nameLen = [...String(item.name || '')].length;
+    const codeClass = codeLen > 14 ? ' code-xl' : codeLen > 11 ? ' code-l' : codeLen > 8 ? ' code-m' : '';
+    const nameClass = nameLen > 24 ? ' name-l' : nameLen > 12 ? ' name-m' : '';
     return `<div class="qr-label" data-label-id="${escapeHtml(item.id)}">
       <div class="qrwrap">${qrSvg(item.id)}</div>
       <div class="qr-label-info">
-        <div class="qr-label-code">${escapeHtml(item.code)}</div>
-        <div class="qr-label-name">${escapeHtml(item.name)}</div>
+        <div class="qr-label-code${codeClass}">${escapeHtml(item.code)}</div>
+        <div class="qr-label-name${nameClass}">${escapeHtml(item.name)}</div>
         <div class="qr-label-unit">${escapeHtml(item.unit || '')}</div>
         <div class="qr-label-brand">CAFE MCM</div>
       </div>
@@ -4057,23 +4065,38 @@ if (typeof document !== 'undefined') {
         ctx.strokeStyle = '#999'; ctx.lineWidth = 1.5; ctx.setLineDash([7, 6]);
         ctx.strokeRect(x, y, labelW, labelH); ctx.setLineDash([]);
         const qr = makeQr(item.id), n = qr.getModuleCount();
-        const qrSize = 28 / 210 * W, cell = qrSize / (n + 4);
+        const qrSize = 27 / 210 * W, cell = qrSize / (n + 4);
         const qx = x + 14, qy = y + (labelH - qrSize) / 2;
         ctx.fillStyle = '#fff'; ctx.fillRect(qx, qy, qrSize, qrSize);
         ctx.fillStyle = '#1a1a1a';
         for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
           if (qr.isDark(r, c)) ctx.fillRect(qx + (c + 2) * cell, qy + (r + 2) * cell, Math.ceil(cell), Math.ceil(cell));
         }
-        const tx = qx + qrSize + 16, tw = x + labelW - tx - 12;
+        const tx = qx + qrSize + 14, tw = x + labelW - tx - 10;
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#C6531A'; ctx.font = `700 34px ${PDF_FONT}`;
-        ctx.fillText(item.code, tx, y + 38, tw);
-        ctx.fillStyle = '#3A2A20'; ctx.font = `600 25px ${PDF_FONT}`;
-        wrapCanvasText(ctx, item.name, tw, 3).forEach((line, li) => ctx.fillText(line, tx, y + 76 + li * 31));
-        ctx.fillStyle = '#7A5C48'; ctx.font = `20px ${PDF_FONT}`;
-        if (item.unit) ctx.fillText(item.unit, tx, y + labelH - 42, tw);
-        ctx.fillStyle = '#177E63'; ctx.font = `700 15px ${PDF_FONT}`;
-        ctx.fillText('CAFE MCM', tx, y + labelH - 18, tw);
+        let codePx = 34;
+        ctx.font = `700 ${codePx}px ${PDF_FONT}`;
+        while (codePx > 18 && ctx.measureText(item.code).width > tw) {
+          codePx -= 2; ctx.font = `700 ${codePx}px ${PDF_FONT}`;
+        }
+        ctx.fillStyle = '#C6531A';
+        ctx.fillText(item.code, tx, y + 30);
+        const nameLen = [...String(item.name || '')].length;
+        let namePx = nameLen > 24 ? 20 : nameLen > 12 ? 22 : 25;
+        let nameLines;
+        for (;;) {
+          ctx.font = `600 ${namePx}px ${PDF_FONT}`;
+          nameLines = wrapCanvasText(ctx, item.name, tw, 3);
+          if (!nameLines.some(line => line.endsWith('…')) || namePx <= 16) break;
+          namePx -= 2;
+        }
+        ctx.fillStyle = '#3A2A20';
+        const nameTop = y + 30 + codePx / 2 + namePx * .75;
+        nameLines.forEach((line, li) => ctx.fillText(line, tx, nameTop + li * namePx * 1.2));
+        ctx.fillStyle = '#7A5C48'; ctx.font = `19px ${PDF_FONT}`;
+        if (item.unit) ctx.fillText(item.unit, tx, y + labelH - 38, tw);
+        ctx.fillStyle = '#177E63'; ctx.font = `700 14px ${PDF_FONT}`;
+        ctx.fillText('CAFE MCM', tx, y + labelH - 16, tw);
       });
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
       if (!blob) throw new Error('PDF 生成失敗');
