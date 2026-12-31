@@ -631,6 +631,38 @@ body.print-only .drawer-sep { display: none; }
   .stocktake-qty-btn { width:clamp(72px,23vw,88px); }
   .stocktake-camera { height:clamp(110px,28vh,240px); height:clamp(110px,28dvh,240px); }
 }
+
+/* 盤點員：成行頂欄（logo／標題／側邊欄／花磚邊）收起，
+   登出做右上角成粒綠掣，企喺原本標題位，夠搶眼又唔阻掃描。 */
+body.counter-only.stocktake-active .topbar,
+body.counter-only.stocktake-active .tile-strip,
+body.counter-only.stocktake-active .side-drawer,
+body.counter-only.stocktake-active .drawer-backdrop,
+body.counter-only.stocktake-active .mode-banner { display:none !important; }
+body.counter-only.stocktake-active .page { padding-top:12px; }
+.stocktake-counter-start {
+  position:fixed; inset:0; z-index:60; width:100%; height:100%;
+  border:0; background:#5b5b5b; color:#fff; cursor:pointer;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+  font:inherit; -webkit-tap-highlight-color:transparent;
+}
+.stocktake-counter-start strong { font-size:clamp(30px,9vw,44px); letter-spacing:4px; }
+.stocktake-counter-start span { color:#e5e5e5; font-size:17px; font-weight:700; }
+.stocktake-counter-head { align-items:center; gap:10px; margin-bottom:10px; }
+.stocktake-counter-user { display:grid; min-width:0; line-height:1.25; }
+.stocktake-counter-user strong { font-size:19px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.stocktake-counter-user small { color:var(--muted); font-size:13px; }
+.stocktake-counter-actions { margin-left:auto; display:flex; align-items:center; gap:8px; flex:none; }
+.stocktake-counter-fullscreen {
+  border:1.5px solid var(--line); border-radius:12px; padding:9px 12px;
+  background:var(--surface); color:var(--orange-deep); font-size:14px; font-weight:800; cursor:pointer;
+}
+.stocktake-counter-logout {
+  margin-left:auto; border:0; border-radius:14px; padding:12px 26px;
+  background:#177E63; color:#fff; font-size:18px; font-weight:800; letter-spacing:3px;
+  cursor:pointer; box-shadow:0 4px 0 #0F6B52;
+}
+.stocktake-counter-logout:active { transform:translateY(3px); box-shadow:0 1px 0 #0F6B52; }
 /* 矮螢幕（低解像度／DPI 開高，CSS viewport 細，例如 320x480、360x540）：
    盤點成個操控區（進度→相機→工具→貨品→大加減→確認）要一版見晒唔使捲，
    最近／結果／記錄喺下面捲落去先睇。頂欄同頁邊一併收窄先夠位。 */
@@ -643,6 +675,11 @@ body.print-only .drawer-sep { display: none; }
   body.stocktake-active .hamburger-btn { width:38px; height:38px; }
   body.stocktake-active .tile-strip { height:6px; }
   body.stocktake-active .page { padding:8px 10px 24px; }
+  body.counter-only.stocktake-active .page { padding-top:8px; }
+  .stocktake-counter-head { margin-bottom:6px; }
+  .stocktake-counter-user strong { font-size:16px; }
+  .stocktake-counter-fullscreen { padding:7px 9px; font-size:13px; }
+  .stocktake-counter-logout { padding:8px 20px; font-size:16px; border-radius:12px; }
   .stocktake-progress { font-size:13px; margin-bottom:2px; }
   .stocktake-progress b { font-size:15px; }
   .stocktake-bar { height:6px; margin-bottom:6px; }
@@ -952,7 +989,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.10';
+const APP_VERSION = 'v1.0.11';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -2345,6 +2382,24 @@ if (typeof document !== 'undefined') {
     els.loginError.classList.toggle('show', Boolean(message));
   }
 
+  // 邊個用戶名係盤點員，成功登入後記喺本機：下次撳登入嗰下（用戶手勢）
+  // 就入到全螢幕，唔使等入頁再撳。其他角色永遠唔會觸發，連一瞬都唔會。
+  // 第一次登入嘅盤點員未有記錄，入頁第一次撳任何位先入全螢幕。
+  const COUNTER_USERS_KEY = 'inventory.counterUsers.v1';
+  function rememberedCounterUsers() {
+    try {
+      const list = JSON.parse(localStorage.getItem(COUNTER_USERS_KEY) || '[]');
+      return Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
+    } catch { return []; }
+  }
+  function rememberCounterUsername(username, isCounterUser) {
+    const name = String(username || '').trim().toLowerCase();
+    if (!name) return;
+    const list = rememberedCounterUsers().filter(x => x !== name);
+    if (isCounterUser) list.push(name);
+    try { localStorage.setItem(COUNTER_USERS_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+  }
+
   els.loginForm.addEventListener('submit', async event => {
     event.preventDefault();
     showLoginError('');
@@ -2352,9 +2407,16 @@ if (typeof document !== 'undefined') {
     const password = els.loginPassword.value;
     if (!username || !password) return showLoginError('請輸入用戶名同密碼。');
     els.loginSubmitBtn.disabled = true;
+    if (rememberedCounterUsers().includes(username)) {
+      counterFullscreenTried = true;
+      enterCounterFullscreen(true);
+    }
     try {
       await signInWithGenerations(auth, username, password);
     } catch (error) {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        try { await document.exitFullscreen(); } catch { /* ignore */ }
+      }
       console.error(error);
       showLoginError(error && error.code === 'auth/too-many-requests'
         ? '試得太多次，帳號暫時被鎖，請等一陣再試，或者搵管理員重設密碼。'
@@ -2379,7 +2441,39 @@ if (typeof document !== 'undefined') {
     }
   });
 
-  const doLogout = () => auth.signOut();
+  // 盤點員全螢幕：瀏覽器要用戶手勢先俾入。記得嘅盤點員用戶名撳登入嗰下入；
+  // 第一次登入／還原 session 就出灰色「點一下開始盤點」頁，撳落去入全螢幕先出掃描畫面，另有細「全螢幕」掣後備。
+  // 唔支援就靜靜雞唔做，唔阻盤點；登出先退出。
+  let counterFullscreenTried = false;
+  let counterStartDismissed = false;
+  const counterFullscreenSupported = () =>
+    Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+  async function enterCounterFullscreen(force = false) {
+    if ((!force && !isCounter()) || document.fullscreenElement || !counterFullscreenSupported()) return;
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); }
+    catch {
+      try { await document.documentElement.requestFullscreen(); } catch { /* 唔支援/被拒，照常盤點 */ }
+    }
+  }
+  const doLogout = async () => {
+    counterFullscreenTried = false;
+    counterStartDismissed = false;
+    if (document.fullscreenElement && document.exitFullscreen) {
+      try { await document.exitFullscreen(); } catch { /* ignore */ }
+    }
+    await auth.signOut();
+  };
+  document.addEventListener('fullscreenchange', () => {
+    if (!isCounter()) return;
+    if (document.fullscreenElement) {
+      counterStartDismissed = true;
+      document.querySelector('#stocktakeCounterStart')?.remove();
+    } else if (counterStartDismissed) {
+      counterStartDismissed = false;
+      counterFullscreenTried = false;
+      if (currentRoute().view === 'stocktake') renderStocktake({ blind: true });
+    }
+  });
   $('#logoutBtn').addEventListener('click', doLogout);
   els.loginLogoutBtn.addEventListener('click', doLogout);
 
@@ -2390,7 +2484,9 @@ if (typeof document !== 'undefined') {
     printPreviewData = null;
     labelPreviewData = null;
     stopStocktakeCamera();
-    document.body.classList.remove('print-preview-active', 'label-preview-active', 'stocktake-active');
+    document.body.classList.remove('print-preview-active', 'label-preview-active', 'stocktake-active', 'counter-only', 'print-only', 'drawer-open');
+    counterFullscreenTried = false;
+    counterStartDismissed = false;
     stocktake = loadStocktakeDraft();
     if (!user) {
       summaries.clear();
@@ -2443,6 +2539,12 @@ if (typeof document !== 'undefined') {
         els.drawerListBtn.hidden = isPrintOnly() || isCounter();
         document.body.classList.toggle('print-only', isPrintOnly());
         document.body.classList.toggle('counter-only', isCounter());
+        rememberCounterUsername(profile.username, isCounter());
+        if (isCounter()) {
+          if (document.fullscreenElement) { counterFullscreenTried = true; counterStartDismissed = true; }
+        } else if (document.fullscreenElement && document.exitFullscreen) {
+          try { await document.exitFullscreen(); } catch { /* ignore */ }
+        }
         rememberParties([]);
         await loadSummaries();
         render();
@@ -3411,7 +3513,7 @@ if (typeof document !== 'undefined') {
                   <td data-label="用戶名">${escapeHtml(user.username || '—')}${user.uid === currentUser.uid ? '（你）' : ''}</td>
                   <td data-label="電郵">${escapeHtml(user.email || '—')}</td>
                   <td data-label="角色">
-                    <select class="role-select" data-role-for="${escapeHtml(user.uid)}" ${user.uid === currentUser.uid ? 'disabled' : ''}>
+                    <select class="role-select" data-role-for="${escapeHtml(user.uid)}" data-username="${escapeHtml(user.username || '')}" ${user.uid === currentUser.uid ? 'disabled' : ''}>
                       ${Object.entries(UI_ROLE_LABELS).map(([value, label]) =>
                         `<option value="${value}" ${uiRoleOf(user) === value ? 'selected' : ''}>${label}</option>`).join('')}
                     </select>
@@ -3432,6 +3534,7 @@ if (typeof document !== 'undefined') {
         try {
           await withLoading('更新角色中…', () =>
             db.collection('users').doc(select.dataset.roleFor).update(roleFieldsForUiRole(select.value)));
+          rememberCounterUsername(select.dataset.username, select.value === 'counter');
           showToast('角色已更新，該用戶重新整理頁面後生效。');
         } catch (error) {
           alert(friendlyError(error));
@@ -3529,6 +3632,7 @@ if (typeof document !== 'undefined') {
             await secondary.delete();
           }
         });
+        rememberCounterUsername(username, roleFields.stocktakeOnly === true);
         closeModal();
         renderUsers();
         showToast(`用戶 ${username} 已建立。`);
@@ -3632,6 +3736,7 @@ if (typeof document !== 'undefined') {
     if (!confirm(`確定移除用戶「${name}」嘅白名單？移除後佢即刻冇權睇數據。`)) return;
     try {
       await withLoading('移除中…', () => db.collection('users').doc(uid).delete());
+      rememberCounterUsername(name, false);
       renderUsers();
       showToast('用戶已移除白名單。');
     } catch (error) {
@@ -4279,7 +4384,17 @@ if (typeof document !== 'undefined') {
     const diff = current ? stocktake.qty - (current.balance || 0) : 0;
     els.stocktakeView.innerHTML = `
       <div class="stocktake-wrap">
-        ${blind ? `<div class="stocktake-progress"><span>已登記 <b>${plan.counted + plan.countedDeleted}</b> 件</span></div>`
+        ${blind && !counterStartDismissed && !document.fullscreenElement ? `
+        <button type="button" class="stocktake-counter-start" id="stocktakeCounterStart">
+          <strong>點一下開始盤點</strong>
+          <span>${escapeHtml(profile?.username || profile?.email || '盤點員')}</span>
+        </button>` : ''}
+        ${blind ? `<div class="stocktake-progress stocktake-counter-head">
+          <span class="stocktake-counter-user"><strong>${escapeHtml(profile?.username || profile?.email || '盤點員')}</strong><small>已登記 <b>${plan.counted + plan.countedDeleted}</b> 件</small></span>
+          <span class="stocktake-counter-actions">
+            <button type="button" class="stocktake-counter-fullscreen" id="stocktakeCounterFullscreen" ${counterFullscreenSupported() ? '' : 'hidden'}>全螢幕</button>
+            <button type="button" class="stocktake-counter-logout" id="stocktakeCounterLogout">登出</button>
+          </span></div>`
           : `<div class="stocktake-progress">
           <span>已盤點 <b>${plan.counted}</b> / ${plan.total} 件</span>
           <span>未盤點 ${plan.uncounted.length} 件</span>
@@ -4346,6 +4461,17 @@ if (typeof document !== 'undefined') {
         </article>`}
       </div>`;
     $('#stocktakeCameraBtn').addEventListener('click', () => startStocktakeCamera(blind));
+    $('#stocktakeCounterLogout')?.addEventListener('click', doLogout);
+    $('#stocktakeCounterFullscreen')?.addEventListener('click', () => {
+      counterFullscreenTried = true;
+      enterCounterFullscreen();
+    });
+    $('#stocktakeCounterStart')?.addEventListener('click', async () => {
+      counterFullscreenTried = true;
+      counterStartDismissed = true;
+      await enterCounterFullscreen();
+      renderStocktake(options);
+    });
     const manual = async () => {
       const raw = $('#stocktakeManual').value;
       const item = resolveStocktakeInput([...summaries.values()], raw);
