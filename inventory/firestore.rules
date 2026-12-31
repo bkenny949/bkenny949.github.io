@@ -122,10 +122,12 @@ service cloud.firestore {
       allow create: if canEdit()
         && validTransaction(request.resource.data)
         && request.resource.data.createdBy == request.auth.uid;
+      // 改貨品編號／重用已刪除編號封存舊歷史，要搬交易 productCode：
+      // 只有管理員可以改 productCode，編輯員改其他欄位但唔可以搬交易。
       allow update: if canEdit()
         && validTransaction(request.resource.data)
         && request.resource.data.createdBy == resource.data.createdBy
-        && request.resource.data.productCode == resource.data.productCode;
+        && (request.resource.data.productCode == resource.data.productCode || isAdmin());
       allow delete: if isAdmin();
     }
 
