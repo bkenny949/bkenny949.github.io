@@ -811,7 +811,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.0';
+const APP_VERSION = 'v1.0.1';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -955,6 +955,48 @@ function validateUsername(username) {
 
 function usernameToEmail(username) {
   return `${String(username).trim().toLowerCase()}@${USERNAME_DOMAIN}`;
+}
+
+// 重設密碼／移除後重開同名：Firebase 前端改唔到其他人密碼、刪唔到其他人帳號，
+// 所以開 replacement 帳號用 generation 假 email（username.r2@…），白名單搬過去，
+// 舊帳號變孤兒冇白名單入唔到。登入逐個 generation 試（base → r2…r10）。
+const MAX_LOGIN_GENERATION = 10;
+function usernameGenerationEmails(username) {
+  const name = String(username).trim().toLowerCase();
+  const emails = [`${name}@${USERNAME_DOMAIN}`];
+  for (let g = 2; g <= MAX_LOGIN_GENERATION; g += 1) emails.push(`${name}.r${g}@${USERNAME_DOMAIN}`);
+  return emails;
+}
+function generationOfEmail(email) {
+  const match = String(email || '').toLowerCase().match(/\.r(\d+)@/);
+  return match ? Number(match[1]) : 1;
+}
+// 由現有 email 之後嘅 generation 開始搵空位（r2…r10）。
+function resetCandidateEmails(user) {
+  const username = String((user && user.username) || '').trim().toLowerCase();
+  if (!username) return [];
+  const start = Math.max(2, generationOfEmail(user.email) + 1);
+  return usernameGenerationEmails(username).slice(start - 1);
+}
+function isResettableUser(user, currentUid) {
+  if (!user || !user.uid || user.uid === currentUid) return false;
+  if (user.role === 'admin') return false;
+  const username = String(user.username || '').trim().toLowerCase();
+  if (!username || validateUsername(username)) return false;
+  return String(user.email || '').toLowerCase().endsWith('@' + USERNAME_DOMAIN);
+}
+const LOGIN_CONTINUE_CODES = ['auth/invalid-credential', 'auth/invalid-login-credentials', 'auth/user-not-found', 'auth/wrong-password'];
+async function signInWithGenerations(auth, username, password) {
+  let lastError = null;
+  for (const email of usernameGenerationEmails(username)) {
+    try {
+      return await auth.signInWithEmailAndPassword(email, password);
+    } catch (error) {
+      lastError = error;
+      if (!error || !LOGIN_CONTINUE_CODES.includes(error.code)) throw error;
+    }
+  }
+  throw lastError;
 }
 
 // 相片編碼步驟：先試長邊 1024 質素 50，超目標就逐步降質素／縮細。
@@ -1913,7 +1955,9 @@ if (typeof module !== 'undefined' && module.exports) {
     SHARD_CAPACITY, PHOTO_TARGET_BYTES, PHOTO_HARD_LIMIT,
     emptyTotals, applyTransaction, sortTransactions, computeTotals, runningRows,
     validateTransactionSet, totalsError, summaryFromProduct, shardIdForIndex,
-    chooseShard, validateUsername, usernameToEmail, photoEncodeSteps, scaledSize,
+    chooseShard, validateUsername, usernameToEmail, usernameGenerationEmails, generationOfEmail,
+    resetCandidateEmails, isResettableUser, signInWithGenerations, MAX_LOGIN_GENERATION,
+    photoEncodeSteps, scaledSize,
     PRINT_STATUS_LABELS, PRINT_SORT_LABELS, filterPrintItems, printCriteriaText, printTotals,
     isIosDevice, printPdfFilename, buildPdfFromJpegs,
     PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, PRODUCT_TEMPLATE_HEADERS, TX_TEMPLATE_HEADERS, BATCH_TEMPLATE_FILENAMES,
@@ -2101,10 +2145,12 @@ if (typeof document !== 'undefined') {
     if (!username || !password) return showLoginError('請輸入用戶名同密碼。');
     els.loginSubmitBtn.disabled = true;
     try {
-      await auth.signInWithEmailAndPassword(usernameToEmail(username), password);
+      await signInWithGenerations(auth, username, password);
     } catch (error) {
       console.error(error);
-      showLoginError('用戶名或密碼不正確，請再試一次。');
+      showLoginError(error && error.code === 'auth/too-many-requests'
+        ? '試得太多次，帳號暫時被鎖，請等一陣再試，或者搵管理員重設密碼。'
+        : '用戶名或密碼不正確，請再試一次。');
     } finally {
       els.loginSubmitBtn.disabled = false;
     }
@@ -3172,6 +3218,7 @@ if (typeof document !== 'undefined') {
 
   /* ---------- 用戶管理（管理員） ---------- */
 
+  let lastUsersByUid = new Map();
   async function renderUsers() {
     els.usersView.innerHTML = '<div class="empty-state"><h3>載入用戶中…</h3></div>';
     let users = [];
@@ -3183,6 +3230,7 @@ if (typeof document !== 'undefined') {
       return;
     }
     users.sort((a, b) => String(a.username || a.email || '').localeCompare(String(b.username || b.email || '')));
+    lastUsersByUid = new Map(users.map(u => [u.uid, u]));
     els.usersView.innerHTML = `
       <button type="button" class="btn btn-ghost back-btn" data-action="back">← 返回 Master 清單</button>
       <article class="detail-card users-card">
@@ -3190,7 +3238,7 @@ if (typeof document !== 'undefined') {
           <div>
             <h2>用戶管理</h2>
             <p class="hint">一般用戶用用戶名 + 密碼登入；帳號由管理員建立，唔開放自行註冊。
-            移除白名單之後，該帳號即刻冇權睇數據（登入帳號本身會保留，要徹底刪除請去 Firebase Console）。</p>
+            唔記得密碼可以用「重設密碼」：用戶照用原用戶名加新密碼登入，舊密碼即刻失效。移除白名單之後，該帳號即刻冇權睇數據；之後用返同一個用戶名新增都得。</p>
           </div>
           <button type="button" class="btn btn-primary" data-action="add-user">＋ 新增用戶</button>
         </div>
@@ -3209,6 +3257,8 @@ if (typeof document !== 'undefined') {
                     </select>
                   </td>
                   <td data-label="操作"><div class="row-actions">
+                    ${isResettableUser(user, currentUser.uid) ?
+                      `<button type="button" class="small-btn" data-action="reset-user-password" data-id="${escapeHtml(user.uid)}" data-name="${escapeHtml(user.username || '')}">重設密碼</button>` : ''}
                     ${user.uid === currentUser.uid ? '' :
                       `<button type="button" class="small-btn danger" data-action="remove-user" data-id="${escapeHtml(user.uid)}" data-name="${escapeHtml(user.username || user.email || '')}">移除</button>`}
                   </div></td>
@@ -3229,6 +3279,23 @@ if (typeof document !== 'undefined') {
         }
       });
     });
+  }
+
+  // 開 replacement／重開帳號：逐個 generation email 試，email-already-in-use 就下一個。
+  async function createAuthWithGenerations(secondaryAuth, emails, password) {
+    let lastError = null;
+    for (const email of emails) {
+      try {
+        const credential = await secondaryAuth.createUserWithEmailAndPassword(email, password);
+        return { credential, email };
+      } catch (error) {
+        lastError = error;
+        if (!error || error.code !== 'auth/email-already-in-use') throw error;
+      }
+    }
+    const exhausted = new Error('呢個用戶名重設／重開次數太多，已經冇位，請換另一個用戶名。');
+    exhausted.code = 'auth/generations-exhausted';
+    throw lastError && lastError.code === 'auth/email-already-in-use' ? exhausted : lastError;
   }
 
   function openUserForm() {
@@ -3272,17 +3339,30 @@ if (typeof document !== 'undefined') {
       $('#userSubmitBtn').disabled = true;
       try {
         await withLoading('建立用戶中…', async () => {
-          // 用第二個 Firebase app instance 開帳號，唔會踢走管理員自己嘅登入。
+          // 現行白名單仲有呢個用戶名先算重複；移除咗嘅同名可以重開，
+          // base email 俾舊孤兒帳號佔住就自動用下一個 generation。
+          const existing = await db.collection('users').where('username', '==', username).get();
+          if (!existing.empty) {
+            const dup = new Error('呢個用戶名已經有人用，請換另一個。');
+            dup.code = 'auth/username-in-use';
+            throw dup;
+          }
           const secondary = firebase.initializeApp(window.FIREBASE_CONFIG, 'user-admin-' + Date.now());
           try {
-            const credential = await secondary.auth()
-              .createUserWithEmailAndPassword(usernameToEmail(username), password);
-            await db.collection('users').doc(credential.user.uid).set({
-              username,
-              email: usernameToEmail(username),
-              ...roleFields,
-              createdAt: serverTimestamp()
-            });
+            const { credential, email } = await createAuthWithGenerations(
+              secondary.auth(), usernameGenerationEmails(username), password);
+            try {
+              await db.collection('users').doc(credential.user.uid).set({
+                username,
+                email,
+                ...roleFields,
+                createdAt: serverTimestamp()
+              });
+            } catch (error) {
+              // 白名單寫唔入就刪返啱開嘅帳號，唔好留低佔住 generation。
+              try { await credential.user.delete(); } catch { /* 刪唔到都照報錯 */ }
+              throw error;
+            }
             await secondary.auth().signOut();
           } finally {
             await secondary.delete();
@@ -3292,14 +3372,99 @@ if (typeof document !== 'undefined') {
         renderUsers();
         showToast(`用戶 ${username} 已建立。`);
       } catch (error) {
-        if (error && error.code === 'auth/email-already-in-use') {
-          showFormError('呢個用戶名已經有人用，請換另一個。');
-        } else {
-          showFormError(friendlyError(error));
-        }
+        showFormError(error && (error.code === 'auth/username-in-use' || error.code === 'auth/generations-exhausted')
+          ? error.message : friendlyError(error));
         $('#userSubmitBtn').disabled = false;
       }
     });
+  }
+
+  function openResetPasswordForm(uid) {
+    const target = lastUsersByUid.get(uid);
+    if (!target || !isResettableUser(target, currentUser.uid)) return;
+    openModal('重設密碼', `
+      <form id="resetPasswordForm">
+        <p class="hint">用戶「${escapeHtml(target.username)}」之後照用原用戶名加新密碼登入，舊密碼即刻失效，角色唔變。</p>
+        <div class="form-grid">
+          <div class="field full">
+            <label for="resetNewPassword">新密碼</label>
+            <input id="resetNewPassword" type="text" required minlength="6" autocomplete="off" placeholder="最少 6 個字元">
+          </div>
+          <div class="field full">
+            <label for="resetConfirmPassword">再打一次新密碼</label>
+            <input id="resetConfirmPassword" type="text" required minlength="6" autocomplete="off">
+            <small>重設之後話返俾該用戶知新密碼。</small>
+          </div>
+        </div>
+        <div class="form-error" id="formError"></div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>
+          <button type="submit" class="btn btn-primary" id="resetPasswordSubmitBtn">重設密碼</button>
+        </div>
+      </form>`);
+    $('#resetPasswordForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const password = $('#resetNewPassword').value;
+      if (password.length < 6) return showFormError('密碼最少 6 個字元。');
+      if (password !== $('#resetConfirmPassword').value) return showFormError('兩次新密碼唔一樣，請再打一次。');
+      $('#resetPasswordSubmitBtn').disabled = true;
+      try {
+        const result = await withLoading('重設密碼中…', () => resetUserPassword(uid, password));
+        closeModal();
+        renderUsers();
+        if (result.oldWhitelistRemoved) {
+          showToast(`用戶 ${target.username} 密碼已重設，舊密碼已失效。`);
+        } else {
+          alert(`用戶 ${target.username} 新密碼已經生效，但舊白名單刪唔到，舊密碼暫時都入到。請再試一次移除舊記錄，或者去 Firebase Console 處理。`);
+        }
+      } catch (error) {
+        showFormError(error && error.code === 'auth/generations-exhausted' ? error.message : friendlyError(error));
+        $('#resetPasswordSubmitBtn').disabled = false;
+      }
+    });
+  }
+
+  // 次序：開新帳號 → 寫新白名單 → 刪舊白名單。中途失敗唔會鎖死用戶：
+  // 新白名單寫唔入就刪返新帳號（舊帳號照用）；舊白名單刪唔到就警告兩邊暫時都入到。
+  async function resetUserPassword(uid, password) {
+    const oldSnap = await db.collection('users').doc(uid).get();
+    if (!oldSnap.exists) throw new Error('搵唔到呢個用戶，可能已經俾人移除咗，請重新整理。');
+    const oldData = oldSnap.data();
+    const target = { uid, ...oldData };
+    if (!isResettableUser(target, currentUser.uid)) throw new Error('呢個帳號唔可以喺度重設密碼。');
+    const candidates = resetCandidateEmails(target);
+    if (!candidates.length) {
+      const exhausted = new Error('呢個用戶名重設次數太多，已經冇位，請移除後用新用戶名開過。');
+      exhausted.code = 'auth/generations-exhausted';
+      throw exhausted;
+    }
+    const secondary = firebase.initializeApp(window.FIREBASE_CONFIG, 'user-reset-' + Date.now());
+    try {
+      const { credential, email } = await createAuthWithGenerations(secondary.auth(), candidates, password);
+      try {
+        await db.collection('users').doc(credential.user.uid).set({
+          ...oldData,
+          username: target.username,
+          email,
+          passwordResetAt: serverTimestamp(),
+          resetFromUid: uid
+        });
+      } catch (error) {
+        try { await credential.user.delete(); } catch { /* 刪唔到：generation 俾孤兒佔住，下次自動跳下一個 */ }
+        throw error;
+      }
+      await secondary.auth().signOut();
+      let oldWhitelistRemoved = true;
+      try {
+        await db.collection('users').doc(uid).delete();
+      } catch (error) {
+        console.error(error);
+        oldWhitelistRemoved = false;
+      }
+      return { email, oldWhitelistRemoved };
+    } finally {
+      await secondary.delete();
+    }
   }
 
   async function removeUser(uid, name) {
@@ -4728,6 +4893,7 @@ if (typeof document !== 'undefined') {
     if (action === 'delete-transaction') deleteTransaction(actionButton.dataset.id);
     if (action === 'add-user') openUserForm();
     if (action === 'remove-user') removeUser(actionButton.dataset.id, actionButton.dataset.name);
+    if (action === 'reset-user-password') openResetPasswordForm(actionButton.dataset.id);
     if (action === 'upload-photo') {
       photoTargetId = code;
       els.photoInput.value = '';
