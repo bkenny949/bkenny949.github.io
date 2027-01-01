@@ -999,7 +999,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.13';
+const APP_VERSION = 'v1.0.14';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -2200,6 +2200,12 @@ function stocktakePlan(items, counts) {
 }
 
 
+// 掃到認到貨嘅「嘟」聲防重複：同一件貨 1.5 秒內唔重複嘟（相機連續讀到同一 QR 唔會機關槍）。
+const SCAN_BEEP_DEBOUNCE_MS = 1500;
+function scanBeepAllowed(last, key, now) {
+  return !last || last.key !== key || now - last.at >= SCAN_BEEP_DEBOUNCE_MS;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     TYPE_LABELS, ROLE_LABELS, UI_ROLE_LABELS, uiRoleOf, roleFieldsForUiRole, uiRoleLabel,
@@ -2212,7 +2218,7 @@ if (typeof module !== 'undefined' && module.exports) {
     PRINT_STATUS_LABELS, PRINT_SORT_LABELS, filterPrintItems, printCriteriaText, printTotals,
     isIosDevice, printPdfFilename, buildPdfFromJpegs,
     PRODUCT_CSV_HEADERS, TX_CSV_HEADERS, PRODUCT_TEMPLATE_HEADERS, TX_TEMPLATE_HEADERS, BATCH_TEMPLATE_FILENAMES,
-    APP_VERSION, counterSessionDecision,
+    APP_VERSION, counterSessionDecision, scanBeepAllowed, SCAN_BEEP_DEBOUNCE_MS,
     classifyCsvHeaders, classifyPasteHeader, validateCsvUpload, batchCsvRowsToImportRows, parseCsv, parseCsvNumber,
     decodeCsvBytes, normalizeCsvHeaderCell,
     normalizeProductCode, validProductCode, validProductId, makeProductId, OLD_PRODUCT_TEMPLATE_HEADERS,
@@ -2311,6 +2317,39 @@ if (typeof document !== 'undefined') {
   const canPrint = () => Boolean(isAdmin() || isPrintOnly());
   const isCounter = () => Boolean(profile) && uiRoleOf(profile) === 'counter';
   const canStocktake = () => Boolean(canEdit() || isCounter());
+
+  // 認到貨大聲「嘟」：WebAudio 方波高音量短鳴 + 震機，倉入面嘈都聽到。
+  // AudioContext 要用戶手勢先開得聲：撳開相機／灰頁／認貨嗰下 unlock。
+  let scanAudioCtx = null, lastScanBeep = null;
+  function unlockScanAudio() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!scanAudioCtx) scanAudioCtx = new AC();
+      if (scanAudioCtx.state === 'suspended') scanAudioCtx.resume();
+    } catch (error) { console.error(error); }
+  }
+  function beepScanRecognized(key) {
+    const now = Date.now();
+    if (!scanBeepAllowed(lastScanBeep, key, now)) return;
+    lastScanBeep = { key, at: now };
+    try { if (navigator.vibrate) navigator.vibrate(120); } catch (error) { /* 唔支援就算 */ }
+    try {
+      unlockScanAudio();
+      if (!scanAudioCtx) return;
+      const t0 = scanAudioCtx.currentTime;
+      const osc = scanAudioCtx.createOscillator();
+      const gain = scanAudioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = 2093; // 高音，穿透力強
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.9, t0 + 0.01);
+      gain.gain.setValueAtTime(0.9, t0 + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.19);
+      osc.connect(gain); gain.connect(scanAudioCtx.destination);
+      osc.start(t0); osc.stop(t0 + 0.2);
+    } catch (error) { console.error(error); }
+  }
   const summaryByCode = code => [...summaries.values()]
     .find(s => normalizeProductCode(s.code) === normalizeProductCode(code)) || null;
   const isLegacyProduct = product => !validProductId(product?.id);
@@ -4525,24 +4564,26 @@ if (typeof document !== 'undefined') {
           <div id="stocktakeRecords"><p class="backup-note">載入中…</p></div>
         </article>`}
       </div>`;
-    $('#stocktakeCameraBtn').addEventListener('click', () => startStocktakeCamera(blind));
+    $('#stocktakeCameraBtn').addEventListener('click', () => { unlockScanAudio(); startStocktakeCamera(blind); });
     $('#stocktakeCounterLogout')?.addEventListener('click', doLogout);
     $('#stocktakeCounterFullscreen')?.addEventListener('click', () => {
       counterFullscreenTried = true;
       enterCounterFullscreen();
     });
     $('#stocktakeCounterStart')?.addEventListener('click', async () => {
+      unlockScanAudio();
       counterFullscreenTried = true;
       counterStartDismissed = true;
       await enterCounterFullscreen();
       renderStocktake(options);
     });
     const manual = async () => {
+      unlockScanAudio();
       const raw = $('#stocktakeManual').value;
       const item = resolveStocktakeInput([...summaries.values()], raw);
-      if (item) { selectStocktakeItem(item, blind); return; }
+      if (item) { beepScanRecognized(item.id); selectStocktakeItem(item, blind); return; }
       const deleted = await findDeletedStocktakeItem(raw);
-      if (deleted) { selectStocktakeItem(deleted, blind); return; }
+      if (deleted) { beepScanRecognized(deleted.id); selectStocktakeItem(deleted, blind); return; }
       alert('認唔到呢件貨，請檢查編號。');
     };
     $('#stocktakeManualBtn').addEventListener('click', manual);
@@ -4706,6 +4747,7 @@ if (typeof document !== 'undefined') {
             const item = resolveStocktakeInput([...summaries.values()], raw);
             if (item) {
               stopStocktakeCamera();
+              beepScanRecognized(item.id);
               selectStocktakeItem(item, blind);
               return;
             }
@@ -4714,6 +4756,7 @@ if (typeof document !== 'undefined') {
               const deleted = await findDeletedStocktakeItem(raw);
               if (deleted) {
                 stopStocktakeCamera();
+                beepScanRecognized(deleted.id);
                 selectStocktakeItem(deleted, blind);
                 return;
               }
