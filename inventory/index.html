@@ -137,6 +137,7 @@ button { cursor: pointer; }
 .card-meta span:first-child { color: var(--orange-deep); }
 .card-body h3 { margin: 5px 0 2px; font-size: 19px; line-height: 1.25; }
 .unit { margin: 0; color: var(--muted); font-size: 13px; min-height: 19px; }
+.updated-at { font-size: 12px; min-height: 0; margin-top: 2px; }
 .stock-row { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 8px; margin-top: 14px; }
 .stock-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
 .stock-box.available { background: var(--teal-soft); border-color: #A9D8C4; }
@@ -833,6 +834,7 @@ body.counter-only.stocktake-active .page { padding-top:12px; }
               <option value="name">品名</option>
               <option value="balance-desc">結存（多至少）</option>
               <option value="available-asc">可用數量（少至多）</option>
+              <option value="updated-desc">最近更新</option>
             </select>
           </label>
           <div class="chips" id="categoryChips" aria-label="分類篩選"></div>
@@ -999,7 +1001,7 @@ window.FIREBASE_CONFIG = {
 
 // 版本編號：登入頁左下角顯示。每次更新／部署都要升 APP_VERSION，
 // 用戶一眼就知部機載入緊邊個版本（cache 未散定真係新版）。
-const APP_VERSION = 'v1.0.14';
+const APP_VERSION = 'v1.0.15';
 
 const TYPE_LABELS = { in: '存入', out: '提出', reserve: '留貨', fulfill: '拎貨' };
 const ROLE_LABELS = { admin: '管理員', editor: '可編輯', viewer: '只睇' };
@@ -1109,7 +1111,36 @@ function validateTransactionSet(transactions) {
   return '';
 }
 
-function summaryFromProduct(product) {
+// 最後更新時間：summary 入面存 client millis（number），唔用 serverTimestamp
+// 巢狀寫入 shard item；product 本身 updatedAt 維持 serverTimestamp。
+// 舊貨 summary 未有 updatedAt 就顯示「—」，下次編輯／交易自然補返，唔使 migration。
+function updatedAtMillis(value) {
+  if (value === null || value === undefined || value === '') return 0;
+  if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : 0;
+  if (value instanceof Date) { const t = value.getTime(); return Number.isNaN(t) ? 0 : t; }
+  if (typeof value.toMillis === 'function') { const t = value.toMillis(); return Number.isFinite(t) && t > 0 ? t : 0; }
+  if (typeof value.toDate === 'function') return updatedAtMillis(value.toDate());
+  if (typeof value === 'object' && Number.isFinite(value.seconds)) {
+    return value.seconds * 1000 + Math.floor((value.nanoseconds || 0) / 1e6);
+  }
+  const t = Date.parse(value);
+  return Number.isNaN(t) ? 0 : t;
+}
+// 香港時間（UTC+8，無夏令時間）YYYY-MM-DD HH:mm；冇時間顯示「—」。
+function formatUpdatedAt(value) {
+  const ms = updatedAtMillis(value);
+  if (!ms) return '—';
+  const hk = new Date(ms + 8 * 60 * 60 * 1000);
+  const pad = n => String(n).padStart(2, '0');
+  return `${hk.getUTCFullYear()}-${pad(hk.getUTCMonth() + 1)}-${pad(hk.getUTCDate())} ${pad(hk.getUTCHours())}:${pad(hk.getUTCMinutes())}`;
+}
+// 「最近更新」排序：新至舊，冇 updatedAt 嘅舊貨排最後，同時間跟編號。
+function compareRecentlyUpdated(a, b) {
+  return updatedAtMillis(b && b.updatedAt) - updatedAtMillis(a && a.updatedAt)
+    || String((a && a.code) || '').localeCompare(String((b && b.code) || ''));
+}
+
+function summaryFromProduct(product, nowMillis = Date.now()) {
   return {
     id: product.id || product.code,
     code: product.code,
@@ -1124,7 +1155,8 @@ function summaryFromProduct(product) {
     balance: product.balance || 0,
     reserved: product.reserved || 0,
     available: product.available || 0,
-    active: product.active !== false
+    active: product.active !== false,
+    updatedAt: updatedAtMillis(nowMillis) || Date.now()
   };
 }
 
@@ -1229,7 +1261,8 @@ const PRINT_SORT_LABELS = {
   code: '編號',
   name: '品名',
   'balance-desc': '結存（多至少）',
-  'available-asc': '可用數量（少至多）'
+  'available-asc': '可用數量（少至多）',
+  'updated-desc': '最近更新'
 };
 
 // filters: { category, keyword, status, lowThreshold, sort }
@@ -1253,6 +1286,7 @@ function filterPrintItems(items, filters = {}) {
     if (sort === 'name') return String(a.name).localeCompare(String(b.name), 'zh-Hant-HK') || String(a.code).localeCompare(String(b.code));
     if (sort === 'balance-desc') return (b.balance || 0) - (a.balance || 0) || String(a.code).localeCompare(String(b.code));
     if (sort === 'available-asc') return (a.available || 0) - (b.available || 0) || String(a.code).localeCompare(String(b.code));
+    if (sort === 'updated-desc') return compareRecentlyUpdated(a, b);
     return String(a.code).localeCompare(String(b.code));
   });
   return rows;
@@ -2212,6 +2246,7 @@ if (typeof module !== 'undefined' && module.exports) {
     SHARD_CAPACITY, PHOTO_TARGET_BYTES, PHOTO_HARD_LIMIT,
     emptyTotals, applyTransaction, sortTransactions, computeTotals, runningRows,
     validateTransactionSet, totalsError, summaryFromProduct, shardIdForIndex,
+    updatedAtMillis, formatUpdatedAt, compareRecentlyUpdated,
     chooseShard, validateUsername, usernameToEmail, usernameGenerationEmails, generationOfEmail,
     resetCandidateEmails, isResettableUser, signInWithGenerations, MAX_LOGIN_GENERATION,
     photoEncodeSteps, scaledSize,
@@ -2904,6 +2939,7 @@ if (typeof document !== 'undefined') {
       if (sort === 'name') return String(a.name).localeCompare(String(b.name), 'zh-Hant-HK');
       if (sort === 'balance-desc') return (b.balance || 0) - (a.balance || 0);
       if (sort === 'available-asc') return (a.available || 0) - (b.available || 0);
+      if (sort === 'updated-desc') return compareRecentlyUpdated(a, b);
       return String(a.code).localeCompare(String(b.code));
     });
     return rows;
@@ -2929,6 +2965,7 @@ if (typeof document !== 'undefined') {
           <div class="card-meta"><span>${escapeHtml(s.code)}</span><span>${escapeHtml(s.category)}${s.photoId ? ' · 有相' : ''}</span></div>
           <h3>${escapeHtml(s.name)}</h3>
           <p class="unit">${s.unit ? `包裝：${escapeHtml(s.unit)}` : '包裝：—'}</p>
+          <p class="unit updated-at">最後更新：${formatUpdatedAt(s.updatedAt)}</p>
           <div class="stock-row">
             <div class="stock-box"><span>結存</span><strong>${fmt(s.balance)}</strong></div>
             <div class="stock-box"><span>留貨</span><strong>${fmt(s.reserved)}</strong></div>
@@ -2981,6 +3018,7 @@ if (typeof document !== 'undefined') {
           <div class="eyebrow">${escapeHtml(product.code)} · ${escapeHtml(product.category)}</div>
           <h2>${escapeHtml(product.name)}</h2>
           <p class="unit">${product.unit ? `包裝／單位：${escapeHtml(product.unit)}` : '包裝／單位：未填寫'}</p>
+          <p class="unit updated-at">最後更新：${formatUpdatedAt(Math.max(updatedAtMillis(product.updatedAt), updatedAtMillis((summaries.get(product.id) || {}).updatedAt)))}</p>
           <div class="detail-stats">
             <div class="stock-box"><span>存入總數</span><strong>${fmt(totals.totalIn)}</strong></div>
             <div class="stock-box"><span>提出總數</span><strong>${fmt(totals.totalOut)}</strong></div>
